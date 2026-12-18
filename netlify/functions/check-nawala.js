@@ -34,10 +34,10 @@ const BLOCK_IPS = new Set([
 ]);
 
 /* ============================================================
-   CACHE TRUSTPOSITIF — BACA PART GZIP DARI CLOUDINARY
+   CACHE TRUSTPOSITIF — BACA PART GZIP DARI CLOUDINARY (image)
    ============================================================ */
 const CLOUDINARY_CLOUD = "dxfuzn4qa";
-const CLOUDINARY_PART_BASE = `https://res.cloudinary.com/${CLOUDINARY_CLOUD}/raw/upload/trustpositif-part`;
+const CLOUDINARY_PART_BASE = `https://res.cloudinary.com/${CLOUDINARY_CLOUD}/image/upload/trustpositif-part`;
 
 const TRUSTPOSITIF_FALLBACK_URLS = [
   "https://raw.githubusercontent.com/alsyundawy/TrustPositif/main/doh-onlydomains.txt",
@@ -67,10 +67,10 @@ async function loadTrustPositif() {
   const all = new Set();
   const okSources = [];
 
-  // 1) Baca part00-gz, part01-gz, ... sampai 404
+  // 1) Baca part00-gz.gz, part01-gz.gz, ... sampai 404
   for (let i = 0; i <= 60; i++) {
     const num = String(i).padStart(2, "0");
-    const url = `${CLOUDINARY_PART_BASE}${num}-gz`;
+    const url = `${CLOUDINARY_PART_BASE}${num}-gz.gz`;
     try {
       const res = await fetch(url, { signal: AbortSignal.timeout(60000) });
       if (!res.ok) break;
