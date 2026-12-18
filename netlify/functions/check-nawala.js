@@ -1,35 +1,28 @@
 // Netlify Function: cek domain diblokir via UDP DNS multi-ISP Indonesia
-// + cache TrustPositif dari Cloudinary (17 part, update tiap jam via GitHub Actions)
-// + fallback ke 5 file .txt alsyundawy kalau Cloudinary belum tersedia
+// + cache TrustPositif dari Cloudinary (17 part gzip, update tiap jam via GitHub Actions)
 // Endpoint: POST /api/check-nawala
 
 import dgram from "node:dgram";
 import { randomInt } from "node:crypto";
+import { gunzipSync } from "node:zlib";
 
 /* ============================================================
-   ISP LENGKAP — semua wajib menerapkan TrustPositif
+   ISP UTAMA — 5 yang cukup (IndiHome + 4 besar)
    ============================================================ */
 const ISP_RESOLVERS = [
-  { name: "IndiHome",    ip: "118.98.44.10" },
-  { name: "Telkomsel",   ip: "198.0.0.1" },
-  { name: "XL Axiata",   ip: "202.134.0.155" },
-  { name: "Indosat",     ip: "202.134.1.10" },
-  { name: "Tri",         ip: "114.122.130.1" },
-  { name: "Smartfren",   ip: "118.96.4.10" },
-  { name: "Biznet",      ip: "180.131.144.144" },
-  { name: "FirstMedia",  ip: "103.12.160.2" },
-  { name: "MyRepublic",  ip: "202.152.2.2" },
-  { name: "MNC Play",    ip: "202.80.112.4" },
-  { name: "Iconnet PLN", ip: "103.47.132.1" },
+  { name: "IndiHome",   ip: "118.98.44.10" },
+  { name: "Telkomsel",  ip: "198.0.0.1" },
+  { name: "Biznet",     ip: "180.131.144.144" },
+  { name: "FirstMedia", ip: "103.12.160.2" },
+  { name: "MyRepublic", ip: "202.152.2.2" },
 ];
 
 const GOOGLE_DOH = "https://dns.google/resolve";
 
-// IP khas halaman blokir IndiHome / Internet Positif / Internet Sehatku
 const BLOCK_IPS = new Set([
-  "36.86.63.185",   // internetpositif.id
-  "36.86.63.182",   // internetpositif.id (alternatif)
-  "195.35.23.222",  // internetsehatku.com
+  "36.86.63.185",
+  "36.86.63.182",
+  "195.35.23.222",
   "103.155.26.2",
   "103.155.26.3",
   "103.155.26.4",
@@ -41,7 +34,7 @@ const BLOCK_IPS = new Set([
 ]);
 
 /* ============================================================
-   CACHE TRUSTPOSITIF — BACA PART DARI CLOUDINARY
+   CACHE TRUSTPOSITIF — BACA PART GZIP DARI CLOUDINARY
    ============================================================ */
 const CLOUDINARY_CLOUD = "dxfuzn4qa";
 const CLOUDINARY_PART_BASE = `https://res.cloudinary.com/${CLOUDINARY_CLOUD}/raw/upload/trustpositif-part`;
@@ -74,14 +67,20 @@ async function loadTrustPositif() {
   const all = new Set();
   const okSources = [];
 
-  // 1) Baca part00, part01, ... dari Cloudinary sampai 404
+  // 1) Baca part00-gz, part01-gz, ... sampai 404
   for (let i = 0; i <= 60; i++) {
     const num = String(i).padStart(2, "0");
-    const url = `${CLOUDINARY_PART_BASE}${num}.txt`;
+    const url = `${CLOUDINARY_PART_BASE}${num}-gz`;
     try {
       const res = await fetch(url, { signal: AbortSignal.timeout(60000) });
       if (!res.ok) break;
-      const text = await res.text();
+      const buf = new Uint8Array(await res.arrayBuffer());
+      let text;
+      try {
+        text = gunzipSync(buf).toString("utf8");
+      } catch (e) {
+        text = Buffer.from(buf).toString("utf8");
+      }
       const before = all.size;
       parseDomainList(text, all);
       okSources.push(`part${num} (+${all.size - before})`);
@@ -90,7 +89,7 @@ async function loadTrustPositif() {
     }
   }
 
-  // 2) Fallback 5 file alsyundawy (kalau part Cloudinary gagal semua)
+  // 2) Fallback 5 file alsyundawy
   if (all.size === 0) {
     for (const url of TRUSTPOSITIF_FALLBACK_URLS) {
       try {
@@ -103,12 +102,7 @@ async function loadTrustPositif() {
     }
   }
 
-  tpCache = {
-    set: all,
-    fetchedAt: Date.now(),
-    loaded: okSources.length > 0,
-    sources: okSources,
-  };
+  tpCache = { set: all, fetchedAt: Date.now(), loaded: okSources.length > 0, sources: okSources };
   return all;
 }
 
@@ -297,7 +291,6 @@ async function checkOne(domain, tpSet) {
   try {
     const listed = isListedInTrustPositif(domain, tpSet);
 
-    // Kueri semua ISP paralel
     const udpResults = await Promise.all(
       ISP_RESOLVERS.map(async (r) => {
         const resp = await queryUdp(domain, 1, r.ip);
@@ -305,7 +298,6 @@ async function checkOne(domain, tpSet) {
       })
     );
 
-    // Prioritas IndiHome
     let blockHit = null;
     const indiResult = udpResults.find(u => u.resolver === "IndiHome");
     if (indiResult) {
@@ -327,7 +319,6 @@ async function checkOne(domain, tpSet) {
       return { status: "blocked", detail, listed: !!listed, dns: true };
     }
 
-    // Listed tapi tidak blokir DNS
     if (listed) {
       let someIP = null, someResolver = null;
       for (const { resolver, resp } of udpResults) {
@@ -347,7 +338,6 @@ async function checkOne(domain, tpSet) {
       };
     }
 
-    // Tidak listed, tidak blocked
     let someIP = null, someResolver = null;
     for (const { resolver, resp } of udpResults) {
       if (resp.error) continue;
