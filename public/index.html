@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>NAWALA BOSKU</title>
+<title>Cek Nawala Realtime — Netlify UDP DNS</title>
 <style>
   :root{
     --bg:#070b14; --bg2:#0d1424; --panel:#111a2e; --panel2:#16213a;
@@ -144,8 +144,8 @@
       <span class="stat-pill"><span class="dot" style="background:var(--ok)"></span>Selesai: <b id="sDone">0</b></span>
       <span class="stat-pill"><span class="dot" style="background:var(--bad)"></span>Diblokir: <b id="sBlocked">0</b></span>
       <span class="stat-pill"><span class="dot" style="background:var(--warn)"></span>Terdaftar: <b id="sListed">0</b></span>
-      <span class="stat-pill"><span class="dot" style="background:var(--accent2)"></span>Aman: <b id="sSafe">0</b></span>
-      <span class="stat-pill"><span class="dot" style="background:var(--muted)"></span>Unknown: <b id="sUnknown">0</b></span>
+      <span class="stat-pill"><span class="dot" style="background:var(--accent2)"></span>Tidak diblokir: <b id="sSafe">0</b></span>
+      <span class="stat-pill"><span class="dot" style="background:var(--muted)"></span>Tidak terdaftar: <b id="sUnknown">0</b></span>
       <span class="stat-pill"><span class="dot" style="background:var(--bad)"></span>Error: <b id="sErr">0</b></span>
       <span>Progress: <b id="sPct">0%</b></span>
       <span style="color:var(--muted)">· <span id="listInfo">TrustPositif: belum dimuat</span></span>
@@ -160,7 +160,7 @@
         <thead><tr>
           <th style="width:44px">#</th>
           <th>DOMAIN</th>
-          <th style="width:120px">STATUS</th>
+          <th style="width:150px">STATUS</th>
           <th style="width:140px">DETAIL</th>
           <th style="width:110px">WAKTU</th>
         </tr></thead>
@@ -259,8 +259,13 @@ function updateStats(){
 }
 
 /* ============================================================
-   RENDER TABEL — 4 kolom: Domain, Status, Detail, Waktu
-   (TrustPositif & DNS disembunyikan tapi tetap di state)
+   RENDER TABEL — label seperti Toolnesia:
+     blocked    → Diblokir
+     listed     → Terdaftar
+     safe       → Tidak diblokir
+     not_found  → Domain tidak ada
+     unknown    → Tidak terdaftar
+     error      → Error
    ============================================================ */
 function renderResults(){
   const tbody = $("tbody");
@@ -271,20 +276,34 @@ function renderResults(){
     if(s === "blocked") return 0;
     if(s === "listed")  return 1;
     if(s === "safe")    return 2;
-    if(s === "error")   return 3;
-    return 4;
+    if(s === "not_found") return 3;
+    if(s === "unknown") return 4;
+    return 5;
   };
   entries.sort((a,b) => rank(a[1].status) - rank(b[1].status));
 
   entries.forEach(([domain, r], i) => {
     const tr = document.createElement("tr");
-    let pill = `<span class="pill p-muted">? ${r.status||""}</span>`;
-    if(r.status === "blocked") pill = `<span class="pill p-bad">⛔ Diblokir</span>`;
-    else if(r.status === "listed") pill = `<span class="pill p-warn">⚠️ Terdaftar</span>`;
-    else if(r.status === "safe") pill = `<span class="pill p-ok">✅ Aman</span>`;
-    else if(r.status === "error") pill = `<span class="pill p-warn">⚠️ Error</span>`;
-    else pill = `<span class="pill p-muted">❔ Unknown</span>`;
 
+    let label, cls;
+    switch(r.status){
+      case "blocked":
+        label = "Diblokir";         cls = "p-bad";   break;
+      case "listed":
+        label = "Terdaftar";        cls = "p-warn";  break;
+      case "safe":
+        label = "Tidak diblokir";   cls = "p-ok";    break;
+      case "not_found":
+        label = "Domain tidak ada"; cls = "p-muted"; break;
+      case "unknown":
+        label = "Tidak terdaftar";  cls = "p-muted"; break;
+      case "error":
+        label = "Error";            cls = "p-warn";  break;
+      default:
+        label = "Tidak terdaftar";  cls = "p-muted";
+    }
+
+    const pill = `<span class="pill ${cls}">${label}</span>`;
     const rawDetail = (r.detail || "").replace(/"/g, '&quot;');
 
     tr.innerHTML = `
@@ -301,7 +320,8 @@ function renderResults(){
 }
 
 /* ============================================================
-   SIMPAN HASIL — unknown dipisah dari error
+   SIMPAN HASIL — not_found dihitung sebagai aman,
+   unknown dipisah dari error
    ============================================================ */
 function recordResult(domain, status, detail, listed, dns){
   if(state.results[domain]) return;
@@ -313,11 +333,12 @@ function recordResult(domain, status, detail, listed, dns){
     time: new Date().toLocaleTimeString()
   };
   state.done++;
-  if(status === "blocked") state.blocked++;
-  else if(status === "listed") state.listed++;
-  else if(status === "safe") state.safe++;
-  else if(status === "error") state.errors++;
-  else state.unknown++;
+  if(status === "blocked")         state.blocked++;
+  else if(status === "listed")     state.listed++;
+  else if(status === "safe")       state.safe++;
+  else if(status === "not_found")  state.safe++;   // domain tidak ada = tidak diblokir
+  else if(status === "error")      state.errors++;
+  else                             state.unknown++;
   saveResults();
   updateStats();
   renderResults();
@@ -560,9 +581,9 @@ function init(){
   state.done    = r.length;
   state.blocked = r.filter(x => x.status === "blocked").length;
   state.listed  = r.filter(x => x.status === "listed").length;
-  state.safe    = r.filter(x => x.status === "safe").length;
+  state.safe    = r.filter(x => x.status === "safe" || x.status === "not_found").length;
   state.errors  = r.filter(x => x.status === "error").length;
-  state.unknown = r.filter(x => !["blocked","listed","safe","error"].includes(x.status)).length;
+  state.unknown = r.filter(x => !["blocked","listed","safe","not_found","error"].includes(x.status)).length;
 
   updateStats();
   renderResults();
