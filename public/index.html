@@ -81,6 +81,21 @@
   .hint{font-size:.74rem;color:var(--muted);margin-top:8px;line-height:1.6}
   .warnbox{background:rgba(245,158,11,.07);border:1px solid rgba(245,158,11,.3);
            border-radius:10px;padding:10px 12px;font-size:.76rem;color:#fcd34d;margin-top:10px}
+
+  /* ===== LIST DOMAIN BLOKIR ===== */
+  .blocked-box{background:rgba(239,68,68,.07);border:1px solid rgba(239,68,68,.35);
+               border-radius:10px;padding:10px 12px;margin-top:12px}
+  .blocked-head{display:flex;align-items:center;justify-content:space-between;gap:10px;
+                font-size:.78rem;font-weight:700;color:var(--bad);margin-bottom:8px}
+  .copy-btn{background:transparent;border:1px solid rgba(239,68,68,.45);color:var(--bad);
+            border-radius:8px;padding:4px 10px;font-size:.72rem;font-weight:700;
+            cursor:pointer;transition:.15s;box-shadow:none}
+  .copy-btn:hover{background:rgba(239,68,68,.15);transform:none;box-shadow:none}
+  .blocked-list{display:flex;flex-wrap:wrap;gap:6px;max-height:140px;overflow:auto}
+  .blocked-chip{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.74rem;
+                padding:3px 8px;border-radius:7px;background:rgba(239,68,68,.12);
+                color:var(--bad);border:1px solid rgba(239,68,68,.3);white-space:nowrap}
+
   .switch{display:flex;align-items:center;gap:10px;font-size:.82rem;color:var(--muted)}
   .toggle{position:relative;width:44px;height:24px;background:var(--panel2);
           border-radius:99px;border:1px solid var(--border);cursor:pointer;transition:.2s}
@@ -106,6 +121,15 @@
     <h2>📋 Daftar Domain</h2>
     <textarea id="domains" placeholder="TEMPEL SINI CEK"></textarea>
     <div class="hint">URL lengkap otomatis dinormalisasi · duplikat dihapus · <b id="countInfo">0 domain</b></div>
+
+    <!-- LIST DOMAIN BLOKIR -->
+    <div id="blockedBox" class="blocked-box" style="display:none">
+      <div class="blocked-head">
+        <span>🚫 LIST DOMAIN BLOKIR: <b id="blockedCount">0</b></span>
+        <button type="button" id="copyBlockedBtn" class="copy-btn" title="Salin semua domain blokir">📋 Salin</button>
+      </div>
+      <div id="blockedList" class="blocked-list"></div>
+    </div>
 
     <div class="row" style="margin-top:14px">
       <div>
@@ -259,6 +283,34 @@ function updateStats(){
 }
 
 /* ============================================================
+   LIST DOMAIN BLOKIR — tampil di bawah textarea
+   ============================================================ */
+function updateBlockedList(){
+  const box = $("blockedBox");
+  const list = $("blockedList");
+  const countEl = $("blockedCount");
+  if(!box || !list || !countEl) return;
+
+  const blockedDomains = Object.entries(state.results)
+    .filter(([_, r]) => r.status === "blocked")
+    .map(([d]) => d)
+    .sort();
+
+  if(blockedDomains.length === 0){
+    box.style.display = "none";
+    list.innerHTML = "";
+    countEl.textContent = "0";
+    return;
+  }
+
+  box.style.display = "block";
+  countEl.textContent = blockedDomains.length;
+  list.innerHTML = blockedDomains
+    .map(d => `<span class="blocked-chip">${d}</span>`)
+    .join("");
+}
+
+/* ============================================================
    RENDER TABEL — label seperti Toolnesia:
      blocked    → Diblokir
      listed     → Terdaftar
@@ -317,6 +369,7 @@ function renderResults(){
       <td class="mono" style="font-size:.72rem;color:var(--muted)">${r.time||""}</td>`;
     tbody.appendChild(tr);
   });
+  updateBlockedList();
 }
 
 /* ============================================================
@@ -359,8 +412,6 @@ async function checkBatch(domains){
 
 /* ============================================================
    MUAT INFO DAFTAR TRUSTPOSITIF SAAT HALAMAN DIBUKA
-   — kirim domains: [] supaya Function memuat daftar & balas
-     listLoaded / listSize tanpa harus klik Mulai Cek.
    ============================================================ */
 async function loadListInfo(){
   if(!$("listInfo")) return;
@@ -540,6 +591,7 @@ function attachEvents(){
       localStorage.removeItem(RESULT_KEY);
       updateStats();
       renderResults();
+      updateBlockedList();
       if($("progressBar")) $("progressBar").style.width = "0%";
       log("🗑️ Semua daftar & hasil dihapus.", "#ef4444");
     });
@@ -581,6 +633,29 @@ function attachEvents(){
     if(e.target === autoTgl) return;
     toggleHandler(e);
   });
+
+  // Salin semua domain blokir
+  const copyBlocked = $("copyBlockedBtn");
+  if(copyBlocked){
+    copyBlocked.addEventListener("click", () => {
+      const blockedDomains = Object.entries(state.results)
+        .filter(([_, r]) => r.status === "blocked")
+        .map(([d]) => d)
+        .sort();
+      if(blockedDomains.length === 0) return;
+      const text = blockedDomains.join("\n");
+      if(navigator.clipboard && navigator.clipboard.writeText){
+        navigator.clipboard.writeText(text).then(()=>{
+          log(`📋 ${blockedDomains.length} domain blokir disalin ke clipboard.`, "#22c55e");
+        }).catch(()=>{ log("Gagal menyalin.", "#ef4444"); });
+      } else {
+        const ta = document.createElement("textarea");
+        ta.value = text; document.body.appendChild(ta); ta.select();
+        document.execCommand("copy"); ta.remove();
+        log(`📋 ${blockedDomains.length} domain blokir disalin.`, "#22c55e");
+      }
+    });
+  }
 }
 
 function downloadFile(content, name, mime){
@@ -613,9 +688,8 @@ function init(){
 
   updateStats();
   renderResults();
+  updateBlockedList();
   attachEvents();
-
-  // muat info TrustPositif saat halaman dibuka
   loadListInfo();
 
   const savedAuto = localStorage.getItem(AUTO_KEY) === "1";
