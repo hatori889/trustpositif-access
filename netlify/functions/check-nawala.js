@@ -1,5 +1,5 @@
 // Netlify Function: cek domain diblokir via UDP DNS multi-ISP Indonesia
-// + cache TrustPositif dari Cloudinary (17 part gzip, update tiap jam via GitHub Actions)
+// + cache TrustPositif dari GitHub raw repo Anda (parts/trustpositif-partXX.txt.gz)
 // Endpoint: POST /api/check-nawala
 
 import dgram from "node:dgram";
@@ -7,7 +7,7 @@ import { randomInt } from "node:crypto";
 import { gunzipSync } from "node:zlib";
 
 /* ============================================================
-   ISP UTAMA — 5 yang cukup (IndiHome + 4 besar)
+   ISP UTAMA
    ============================================================ */
 const ISP_RESOLVERS = [
   { name: "IndiHome",   ip: "118.98.44.10" },
@@ -34,10 +34,10 @@ const BLOCK_IPS = new Set([
 ]);
 
 /* ============================================================
-   CACHE TRUSTPOSITIF — BACA PART GZIP DARI CLOUDINARY (image)
+   CACHE TRUSTPOSITIF — BACA PART GZIP DARI GITHUB RAW
    ============================================================ */
-const CLOUDINARY_CLOUD = "dxfuzn4qa";
-const CLOUDINARY_PART_BASE = `https://res.cloudinary.com/${CLOUDINARY_CLOUD}/image/upload/trustpositif-part`;
+const GITHUB_REPO = "hatori889/trustpositif-access";
+const GITHUB_PART_BASE = `https://raw.githubusercontent.com/${GITHUB_REPO}/main/parts/trustpositif-part`;
 
 const TRUSTPOSITIF_FALLBACK_URLS = [
   "https://raw.githubusercontent.com/alsyundawy/TrustPositif/main/doh-onlydomains.txt",
@@ -67,10 +67,10 @@ async function loadTrustPositif() {
   const all = new Set();
   const okSources = [];
 
-  // 1) Baca part00-gz.gz, part01-gz.gz, ... sampai 404
+  // 1) Baca part00.txt.gz, part01.txt.gz, ... dari GitHub raw sampai 404
   for (let i = 0; i <= 60; i++) {
     const num = String(i).padStart(2, "0");
-    const url = `${CLOUDINARY_PART_BASE}${num}-gz.gz`;
+    const url = `${GITHUB_PART_BASE}${num}.txt.gz`;
     try {
       const res = await fetch(url, { signal: AbortSignal.timeout(60000) });
       if (!res.ok) break;
