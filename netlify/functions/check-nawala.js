@@ -20,7 +20,7 @@ const BLOCK_IPS = new Set([
 ]);
 
 /* ============================================================
-   >>> TAMBAHAN BARU: CACHE TRUSTPOSITIF DARI RAW GITHUB <<<
+   TAMBAHAN: CACHE TRUSTPOSITIF DARI RAW GITHUB
    ============================================================ */
 const TRUSTPOSITIF_URLS = [
   "https://raw.githubusercontent.com/alsyundawy/TrustPositif/main/doh-onlydomains.txt",
@@ -48,7 +48,6 @@ async function loadTrustPositif() {
       for (const line of text.split(/\r?\n/)) {
         const s = line.trim().toLowerCase();
         if (!s || s.startsWith("#") || s.startsWith("!")) continue;
-        // dukung format ||domain^ dan domain biasa
         const clean = s.replace(/^\|\|/, "").replace(/\^.*$/, "").replace(/^\./, "");
         if (clean && clean.includes(".")) set.add(clean);
       }
@@ -69,12 +68,9 @@ function isListedInTrustPositif(domain, set) {
   }
   return false;
 }
-/* ============================================================
-   >>> AKHIR TAMBAHAN BARU <<<
-   ============================================================ */
 
 /* ============================================================
-   DNS UDP QUERY (manual, tanpa dependensi)  — TIDAK DIUBAH
+   DNS UDP QUERY (manual, tanpa dependensi) — TIDAK DIUBAH
    ============================================================ */
 function buildDnsQuery(domain, type = 1) {
   const id = randomInt(0, 65535);
@@ -239,19 +235,16 @@ function detectBlockFromUdp(resp) {
 }
 
 /* ============================================================
-   checkOne — HANYA DITAMBAH parameter tpSet + field listed/dns
-   Logika inti tidak diubah
+   checkOne — inti TIDAK DIUBAH, hanya tambah field listed/dns
    ============================================================ */
 async function checkOne(domain, tpSet) {
   try {
     const listed = isListedInTrustPositif(domain, tpSet);
 
-    // 1) Kueri IndiHome (UDP)
     const udp = await queryUdp(domain, 1, INDIHOME_DNS);
     const blocked = detectBlockFromUdp(udp);
     if (blocked) return { ...blocked, listed, dns: true };
 
-    // 2) Jika IndiHome tidak menjawab / NXDOMAIN / NODATA, cek Google DoH
     let googleHasA = false;
     let googleIP = null;
     try {
@@ -267,19 +260,16 @@ async function checkOne(domain, tpSet) {
       }
     } catch(e) { /* ignore */ }
 
-    // 3) IndiHome NXDOMAIN/NODATA tapi Google punya A → indikasi diblokir di IndiHome
     if (googleHasA && udp && !udp.error && (udp.rcode !== 0 || udp.answers.length === 0)) {
       return { status: "blocked",
                detail: `IndiHome NXDOMAIN/NODATA, Google A → ${googleIP}`,
                listed, dns: true };
     }
 
-    // 4) Ada A record dari IndiHome
     for (const a of (udp.answers || [])) {
       if (a.type === "A") return { status: "safe", detail: "A → " + a.data, listed, dns: false };
     }
 
-    // 5) Fallback: Google punya A tapi IndiHome tidak → unknown
     if (googleHasA) {
       return { status: "unknown",
                detail: `IndiHome: ${udp.error || "no A"} · Google A → ${googleIP}`,
@@ -293,7 +283,7 @@ async function checkOne(domain, tpSet) {
 }
 
 /* ============================================================
-   HANDLER — HANYA DITAMBAH muat tpSet + field listLoaded/listSize
+   HANDLER — tambah muat tpSet + field listLoaded/listSize
    ============================================================ */
 export const handler = async (event) => {
   if (event.httpMethod !== "POST") {
@@ -308,7 +298,6 @@ export const handler = async (event) => {
     return { statusCode: 200, body: JSON.stringify({ results: {}, listLoaded: tpCache.loaded, listSize: tpCache.set.size }) };
   }
 
-  // >>> muat daftar TrustPositif (cache memori 24 jam)
   const tpSet = await loadTrustPositif();
 
   const results = {};
