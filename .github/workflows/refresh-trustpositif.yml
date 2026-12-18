@@ -53,11 +53,13 @@ jobs:
             gzip -9 "$f"
           done
           ls -la parts/
+          echo "Total parts:"
+          ls parts/ | wc -l
 
       - name: Commit & push part ke repo
         run: |
           git config user.name "github-actions"
           git config user.email "actions@github.com"
           git add parts/
-          git commit -m "Update TrustPositif parts (auto)" || true
-          git push
+          git commit -m "Update TrustPositif parts (auto)" || echo "Tidak ada perubahan"
+          git push || echo "Tidak ada perubahan untuk di-push"
