@@ -59,21 +59,24 @@ jobs:
         run: |
           for i in $(seq 0 99); do
             num=$(printf "%02d" $i)
-            for suffix in "" "-gz"; do
+            for suffix in "" "-gz" "-gz.gz"; do
               public_id="trustpositif-part${num}${suffix}"
               TIMESTAMP=$(date +%s)
               SIG=$(printf "public_id=%s&timestamp=%s%s" "$public_id" "$TIMESTAMP" "$API_SECRET" | sha1sum | cut -d' ' -f1)
-              curl -sS -X POST "https://api.cloudinary.com/v1_1/${CLOUD_NAME}/raw/destroy" \
-                -F "public_id=${public_id}" \
-                -F "timestamp=${TIMESTAMP}" \
-                -F "api_key=${API_KEY}" \
-                -F "signature=${SIG}" \
-                > /dev/null 2>&1 || true
+              # hapus dari raw & image
+              for rt in raw image; do
+                curl -sS -X POST "https://api.cloudinary.com/v1_1/${CLOUD_NAME}/${rt}/destroy" \
+                  -F "public_id=${public_id}" \
+                  -F "timestamp=${TIMESTAMP}" \
+                  -F "api_key=${API_KEY}" \
+                  -F "signature=${SIG}" \
+                  > /dev/null 2>&1 || true
+              done
             done
           done
           echo "Hapus part lama selesai."
 
-      - name: Upload semua part ke Cloudinary
+      - name: Upload semua part ke Cloudinary (image)
         env:
           CLOUD_NAME: ${{ secrets.CLOUDINARY_CLOUD_NAME }}
           API_KEY: ${{ secrets.CLOUDINARY_API_KEY }}
@@ -85,7 +88,7 @@ jobs:
             echo "=== Upload $fname → public_id=$public_id ==="
             TIMESTAMP=$(date +%s)
             SIG=$(printf "public_id=%s&timestamp=%s%s" "$public_id" "$TIMESTAMP" "$API_SECRET" | sha1sum | cut -d' ' -f1)
-            curl -sS -X POST "https://api.cloudinary.com/v1_1/${CLOUD_NAME}/raw/upload" \
+            curl -sS -X POST "https://api.cloudinary.com/v1_1/${CLOUD_NAME}/image/upload" \
               -F "file=@${f}" \
               -F "public_id=${public_id}" \
               -F "timestamp=${TIMESTAMP}" \
