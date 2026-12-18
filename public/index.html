@@ -86,7 +86,6 @@
   .warnbox{background:rgba(245,158,11,.07);border:1px solid rgba(245,158,11,.3);
            border-radius:10px;padding:10px 12px;font-size:.76rem;color:#fcd34d;margin-top:10px}
 
-  /* ===== LIST DOMAIN BLOKIR ===== */
   .blocked-box{background:rgba(239,68,68,.07);border:1px solid rgba(239,68,68,.35);
                border-radius:10px;padding:10px 12px;margin-top:12px}
   .blocked-head{display:flex;align-items:center;justify-content:space-between;gap:10px;
@@ -135,7 +134,6 @@
     <textarea id="domains" placeholder="TEMPEL SINI CEK"></textarea>
     <div class="hint">URL lengkap otomatis dinormalisasi · duplikat dihapus · <b id="countInfo">0 domain</b></div>
 
-    <!-- LIST DOMAIN BLOKIR -->
     <div id="blockedBox" class="blocked-box" style="display:none">
       <div class="blocked-head">
         <span>🚫 LIST DOMAIN BLOKIR: <b id="blockedCount">0</b></span>
@@ -296,7 +294,7 @@ function updateStats(){
 }
 
 /* ============================================================
-   LIST DOMAIN BLOKIR — tampil di bawah textarea
+   LIST DOMAIN BLOKIR
    ============================================================ */
 function updateBlockedList(){
   const box = $("blockedBox");
@@ -324,13 +322,7 @@ function updateBlockedList(){
 }
 
 /* ============================================================
-   RENDER TABEL — label seperti Toolnesia:
-     blocked    → Diblokir
-     listed     → Terdaftar
-     safe       → Tidak diblokir
-     not_found  → Domain tidak ada/Tidak diblokir
-     unknown    → Tidak terdaftar
-     error      → Error
+   RENDER TABEL
    ============================================================ */
 function renderResults(){
   const tbody = $("tbody");
@@ -349,28 +341,18 @@ function renderResults(){
 
   entries.forEach(([domain, r], i) => {
     const tr = document.createElement("tr");
-
     let label, cls;
     switch(r.status){
-      case "blocked":
-        label = "Diblokir";         cls = "p-bad";   break;
-      case "listed":
-        label = "Terdaftar";        cls = "p-warn";  break;
-      case "safe":
-        label = "Tidak diblokir";   cls = "p-ok";    break;
-      case "not_found":
-        label = "Domain tidak ada/Tidak diblokir"; cls = "p-muted"; break;
-      case "unknown":
-        label = "Tidak terdaftar";  cls = "p-muted"; break;
-      case "error":
-        label = "Error";            cls = "p-warn";  break;
-      default:
-        label = "Tidak terdaftar";  cls = "p-muted";
+      case "blocked":   label = "Diblokir";         cls = "p-bad";   break;
+      case "listed":    label = "Terdaftar";        cls = "p-warn";  break;
+      case "safe":      label = "Tidak diblokir";   cls = "p-ok";    break;
+      case "not_found": label = "Domain tidak ada/Tidak diblokir"; cls = "p-muted"; break;
+      case "unknown":   label = "Tidak terdaftar";  cls = "p-muted"; break;
+      case "error":     label = "Error";            cls = "p-warn";  break;
+      default:          label = "Tidak terdaftar";  cls = "p-muted";
     }
-
     const pill = `<span class="pill ${cls}">${label}</span>`;
     const rawDetail = (r.detail || "").replace(/"/g, '&quot;');
-
     tr.innerHTML = `
       <td class="mono" style="color:var(--muted)">${i+1}</td>
       <td class="mono">${domain}</td>
@@ -386,8 +368,7 @@ function renderResults(){
 }
 
 /* ============================================================
-   SIMPAN HASIL — not_found dihitung sebagai aman,
-   unknown dipisah dari error
+   SIMPAN HASIL
    ============================================================ */
 function recordResult(domain, status, detail, listed, dns){
   if(state.results[domain]) return;
@@ -424,7 +405,7 @@ async function checkBatch(domains){
 }
 
 /* ============================================================
-   MUAT INFO DAFTAR TRUSTPOSITIF SAAT HALAMAN DIBUKA
+   MUAT INFO TRUSTPOSITIF SAAT HALAMAN DIBUKA
    ============================================================ */
 async function loadListInfo(){
   if(!$("listInfo")) return;
@@ -584,14 +565,12 @@ function attachEvents(){
       runCheck();
     });
   }
-
   if(stopBtn){
     stopBtn.addEventListener("click", () => {
       state.stopFlag = true;
       log("⏹️ Stop diminta.", "#f59e0b");
     });
   }
-
   if(clearBtn){
     clearBtn.addEventListener("click", () => {
       if(!confirm("Hapus SEMUA daftar domain dan hasil?")) return;
@@ -609,7 +588,6 @@ function attachEvents(){
       log("🗑️ Semua daftar & hasil dihapus.", "#ef4444");
     });
   }
-
   if(csvBtn){
     csvBtn.addEventListener("click", () => {
       const rows = [["domain","status","trustpositif","dnsIndiHome","detail","time"]];
@@ -629,7 +607,6 @@ function attachEvents(){
       );
     });
   }
-
   if(jsonBtn){
     jsonBtn.addEventListener("click", () => {
       downloadFile(JSON.stringify(state.results, null, 2), "nawala-results.json", "application/json");
@@ -647,7 +624,6 @@ function attachEvents(){
     toggleHandler(e);
   });
 
-  // Salin semua domain blokir
   const copyBlocked = $("copyBlockedBtn");
   if(copyBlocked){
     copyBlocked.addEventListener("click", () => {
