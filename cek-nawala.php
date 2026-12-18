@@ -116,4 +116,89 @@ function parseDnsResponse($resp) {
                 $optCode = unpack('n', substr($optRdata, $p, 2))[1];
                 $optLen = unpack('n', substr($optRdata, $p + 2, 2))[1];
                 $optVal = substr($optRdata, $p + 4, $optLen);
-                if ($opt
+                if ($optCode === 15) $edns[] = $optVal; // EDE
+                $p += 4 + $optLen;
+            }
+        }
+        $offset = $rdataOffset + $rdlen;
+    }
+
+    return ['rcode' => $rcode, 'answers' => $answers, 'edns' => $edns];
+}
+
+function skipName($buf, $offset) {
+    while (true) {
+        $len = ord($buf[$offset]);
+        if ($len === 0) return $offset + 1;
+        if (($len & 0xC0) === 0xC0) return $offset + 2; // pointer
+        $offset += 1 + $len;
+    }
+}
+function readName($buf, $offset) {
+    $labels = []; $jumped = false; $origOffset = $offset;
+    while (true) {
+        $len = ord($buf[$offset]);
+        if ($len === 0) { $offset++; break; }
+        if (($len & 0xC0) === 0xC0) {
+            $ptr = ((($len & 0x3F) << 8) | ord($buf[$offset + 1]));
+            if (!$jumped) { $origOffset = $offset + 2; $jumped = true; }
+            $offset = $ptr; continue;
+        }
+        $labels[] = substr($buf, $offset + 1, $len);
+        $offset += 1 + $len;
+    }
+    return implode('.', $labels);
+}
+
+/**
+ * Deteksi pemblokiran dari hasil kueri.
+ */
+function detectBlock($domain, $answers, $edns) {
+    // 1) Cek CNAME ke internetpositif / internetsehatku
+    foreach ($answers as $a) {
+        if ($a['type'] === 'CNAME') {
+            $t = strtolower($a['target']);
+            if (strpos($t, 'internetpositif') !== false || strpos($t, 'internetsehatku') !== false) {
+                return ['status' => 'blocked', 'detail' => 'CNAME → ' . $a['target']];
+            }
+        }
+        if ($a['type'] === 'A') {
+            // IP khas halaman blokir Indonesia
+            $ip = $a['ip'];
+            if ($ip === '36.86.63.185' || $ip === '103.155.26.2' || $ip === '103.155.26.3') {
+                return ['status' => 'blocked', 'detail' => 'A → ' . $ip . ' (IP blokir)'];
+            }
+        }
+    }
+    // 2) Cek EDE (Extended DNS Error) untuk trustpositif
+    foreach ($edns as $e) {
+        $s = strtolower($e);
+        if (strpos($s, 'trustpositif') !== false || strpos($s, 'komdigi') !== false) {
+            return ['status' => 'blocked', 'detail' => 'EDE: ' . $e];
+        }
+    }
+    // 3) Jika ada A record normal → aman
+    foreach ($answers as $a) {
+        if ($a['type'] === 'A') return ['status' => 'safe', 'detail' => 'A → ' . $a['ip']];
+    }
+    return ['status' => 'unknown', 'detail' => 'tidak ada A record'];
+}
+
+/**
+ * Loop domain, kueri paralel via curl_multi? Di sini sederhana: sequential
+ * tapi cukup cepat (satu query ~10-50ms). Untuk 1000 domain ≈ 10-50 detik.
+ * Bisa dioptimalkan dengan paralelisasi jika perlu.
+ */
+$results = [];
+foreach ($domains as $d) {
+    $d = strtolower(trim($d));
+    if ($d === '') continue;
+    $r = queryDns($d, $resolver);
+    if (isset($r['error'])) {
+        $results[$d] = ['status' => 'error', 'detail' => $r['error']];
+    } else {
+        $results[$d] = detectBlock($d, $r['answers'], $r['edns']);
+    }
+}
+
+echo json_encode(['results' => $results], JSON_UNESCAPED_UNICODE);
