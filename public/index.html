@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Cek Nawala Realtime — Netlify</title>
+<title>Cek Nawala Realtime — Netlify UDP DNS</title>
 <style>
   :root{
     --bg:#070b14; --bg2:#0d1424; --panel:#111a2e; --panel2:#16213a;
@@ -59,6 +59,8 @@
            transition:width .3s;box-shadow:0 0 12px rgba(56,189,248,.6)}
   .stats{display:flex;gap:18px;flex-wrap:wrap;font-size:.8rem;color:var(--muted)}
   .stats b{color:var(--text);font-variant-numeric:tabular-nums}
+  .stat-pill{display:flex;align-items:center;gap:6px}
+  .dot{width:8px;height:8px;border-radius:50%}
   .tblwrap{max-height:520px;overflow:auto;border:1px solid var(--border);border-radius:12px}
   table{width:100%;border-collapse:collapse;font-size:.81rem}
   th,td{padding:9px 12px;border-bottom:1px solid var(--border);text-align:left;vertical-align:top}
@@ -96,7 +98,7 @@
     <div class="logo">🛡️</div>
     <div>
       <h1>Cek Nawala Realtime</h1>
-      <div class="sub">Netlify Function + DoH · tanpa tab · ribuan domain</div>
+      <div class="sub">Netlify Function + UDP DNS IndiHome · tanpa tab · ribuan domain</div>
     </div>
   </header>
 
@@ -124,10 +126,10 @@ situsdewasa.net"></textarea>
     </div>
 
     <div class="warnbox">
-      ⚠️ DoH hanya bisa mengakses resolver publik (Google/Cloudflare). DNS IndiHome
-      (118.98.44.10) tidak menyediakan DoH, jadi deteksi blokir memakai
-      <b>IP khas halaman blokir Indonesia</b> + <b>CNAME internetpositif</b> + <b>EDE trustpositif</b>.
-      Hasilnya real-time, tanpa tab, tanpa popup.
+      ⚠️ Backend melakukan kueri <b>UDP DNS langsung ke IndiHome (118.98.44.10)</b>
+      + fallback DoH Google sebagai kontrol. Domain yang diblokir terdeteksi via
+      <b>IP blokir</b>, <b>CNAME internetpositif</b>, <b>EDE trustpositif</b>, atau
+      <b>NXDOMAIN IndiHome vs A Google</b>.
     </div>
   </div>
 
@@ -144,11 +146,11 @@ situsdewasa.net"></textarea>
     <h2>📊 Progress</h2>
     <div class="bar"><i id="progressBar"></i></div>
     <div class="stats">
-      <span>Total: <b id="sTotal">0</b></span>
-      <span>Selesai: <b id="sDone">0</b></span>
-      <span>Diblokir: <b id="sBlocked">0</b></span>
-      <span>Aman: <b id="sSafe">0</b></span>
-      <span>Error: <b id="sErr">0</b></span>
+      <span class="stat-pill"><span class="dot" style="background:var(--accent)"></span>Total: <b id="sTotal">0</b></span>
+      <span class="stat-pill"><span class="dot" style="background:var(--ok)"></span>Selesai: <b id="sDone">0</b></span>
+      <span class="stat-pill"><span class="dot" style="background:var(--bad)"></span>Diblokir: <b id="sBlocked">0</b></span>
+      <span class="stat-pill"><span class="dot" style="background:var(--accent2)"></span>Aman: <b id="sSafe">0</b></span>
+      <span class="stat-pill"><span class="dot" style="background:var(--warn)"></span>Error: <b id="sErr">0</b></span>
       <span>Progress: <b id="sPct">0%</b></span>
     </div>
     <div class="log" id="logBox" style="margin-top:12px">Siap.</div>
@@ -159,8 +161,11 @@ situsdewasa.net"></textarea>
     <div class="tblwrap">
       <table>
         <thead><tr>
-          <th style="width:44px">#</th><th>Domain</th><th style="width:120px">Status</th>
-          <th>Detail</th><th style="width:110px">Waktu</th>
+          <th style="width:44px">#</th>
+          <th>Domain</th>
+          <th style="width:120px">Status</th>
+          <th>Detail</th>
+          <th style="width:110px">Waktu</th>
         </tr></thead>
         <tbody id="tbody"></tbody>
       </table>
@@ -170,8 +175,8 @@ situsdewasa.net"></textarea>
 </div>
 
 <script>
-const STORAGE_KEY = "nawala_domains_netlify";
-const RESULT_KEY  = "nawala_results_netlify";
+const STORAGE_KEY = "nawala_domains_udp";
+const RESULT_KEY  = "nawala_results_udp";
 const AUTO_MINUTES = 10;
 const API_URL = "/api/check-nawala";
 
