@@ -239,28 +239,37 @@ function detectBlockFromUdp(resp) {
 }
 
 /* ============================================================
-   checkOne — multi-resolver ISP + fallback DoH
+   checkOne — PRIORITASKAN INDIHOME
    ============================================================ */
 async function checkOne(domain, tpSet) {
   try {
     const listed = isListedInTrustPositif(domain, tpSet);
 
-    // Coba semua resolver ISP secara paralel
+    // Kueri semua resolver ISP secara paralel
     const udpPromises = ISP_RESOLVERS.map(async (r) => {
       const resp = await queryUdp(domain, 1, r.ip);
       return { resolver: r.name, resp };
     });
     const udpResults = await Promise.all(udpPromises);
 
-    // Log untuk debugging (muncul di Netlify Logs)
+    // Log debug (muncul di Netlify Logs)
     console.log(`[check] ${domain} listed=${listed} ` +
       udpResults.map(u => `${u.resolver}:${u.resp.error ? "err" : "ok(" + (u.resp.answers?.length||0) + ")"}`).join(" "));
 
-    // Cari blokir dari resolver mana pun
+    // 1) Prioritaskan IndiHome: cek blokir dari IndiHome dulu
     let blockHit = null;
-    for (const { resolver, resp } of udpResults) {
-      const b = detectBlockFromUdp(resp);
-      if (b) { blockHit = { ...b, resolver }; break; }
+    const indiResult = udpResults.find(u => u.resolver === "IndiHome");
+    if (indiResult) {
+      const b = detectBlockFromUdp(indiResult.resp);
+      if (b) blockHit = { ...b, resolver: "IndiHome" };
+    }
+    // Jika IndiHome tidak blokir, cek resolver lain
+    if (!blockHit) {
+      for (const { resolver, resp } of udpResults) {
+        if (resolver === "IndiHome") continue;
+        const b = detectBlockFromUdp(resp);
+        if (b) { blockHit = { ...b, resolver }; break; }
+      }
     }
     const dnsBlocked = !!blockHit;
 
@@ -274,7 +283,7 @@ async function checkOne(domain, tpSet) {
       return { status: "blocked", detail: `${blockHit.resolver}: ${blockHit.detail}`, listed: false, dns: true };
     }
 
-    // Cek DoH Google sebagai kontrol
+    // 2) Cek DoH Google sebagai kontrol
     let googleHasA = false, googleIP = null, googleRcode = null;
     try {
       const doh = await queryDoh(domain, 1);
@@ -290,7 +299,44 @@ async function checkOne(domain, tpSet) {
       }
     } catch (e) { /* ignore */ }
 
-    // Cek apakah ada resolver ISP yang memberi A record
+    // 3) IndiHome timeout, tapi Google punya A → indikasi diblokir IndiHome
+    const indiResp = indiResult ? indiResult.resp : null;
+    const indiErr = indiResp && indiResp.error;
+    const indiRcode = indiResp && !indiErr ? indiResp.rcode : null;
+    const indiAnswers = (indiResp && indiResp.answers) || [];
+
+    if (indiErr && googleHasA) {
+      return {
+        status: "blocked",
+        detail: `IndiHome timeout, Google A → ${googleIP}`,
+        listed: false,
+        dns: true,
+      };
+    }
+
+    // 4) IndiHome NXDOMAIN/NODATA, tapi Google punya A → diblokir IndiHome
+    if (!indiErr && googleHasA && (indiRcode !== 0 || indiAnswers.length === 0)) {
+      return {
+        status: "blocked",
+        detail: `IndiHome NXDOMAIN/NODATA, Google A → ${googleIP}`,
+        listed: false,
+        dns: true,
+      };
+    }
+
+    // 5) IndiHome punya A record → aman
+    for (const a of indiAnswers) {
+      if (a.type === "A") {
+        return { status: "safe", detail: `IndiHome: A → ${a.data}`, listed: false, dns: false };
+      }
+    }
+    for (const a of indiAnswers) {
+      if (a.type === "CNAME") {
+        return { status: "safe", detail: `IndiHome: CNAME → ${a.data}`, listed: false, dns: false };
+      }
+    }
+
+    // 6) Cek resolver ISP lain sebagai fallback
     let ispHasA = false, ispIP = null, ispResolver = null;
     for (const { resolver, resp } of udpResults) {
       if (resp.error) continue;
@@ -300,17 +346,15 @@ async function checkOne(domain, tpSet) {
       if (ispHasA) break;
     }
 
-    // Google punya A, tapi semua ISP tidak → indikasi diblokir
     if (googleHasA && !ispHasA) {
       return { status: "blocked", detail: `ISP tidak menjawab A, Google A → ${googleIP}`, listed: false, dns: true };
     }
 
-    // ISP punya A → tidak diblokir
     if (ispHasA) {
       return { status: "safe", detail: `${ispResolver}: A → ${ispIP}`, listed: false, dns: false };
     }
 
-    // NXDOMAIN Google → domain tidak ada
+    // 7) NXDOMAIN Google → domain tidak ada
     if (googleRcode === 3) {
       return { status: "not_found", detail: "Domain tidak ada (NXDOMAIN)", listed: false, dns: false };
     }
