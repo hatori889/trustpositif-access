@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>TRUSTPOSITIF ACCESS</title><meta name="description" content="Dashboard proxy Indonesia untuk akses TrustPositif">
+<style>
+:root{color-scheme:dark;--bg:#080b11;--panel:#111925;--line:#28364a;--gold:#e0b65d;--muted:#a2afc1;--green:#57d6a0;--red:#ff7777}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 50% -20%,#26354d 0,#080b11 55%);color:#eef3fb;font:15px Segoe UI,Arial,sans-serif}
+main{max-width:1050px;margin:36px auto;padding:18px}.panel{background:#111925;border:1px solid var(--line);border-radius:18px;padding:22px;box-shadow:0 20px 70px #0007}
+header{display:flex;align-items:center;justify-content:space-between;gap:15px;flex-wrap:wrap}.brand{font-size:25px;letter-spacing:2px;font-weight:800;color:var(--gold)}.sub{color:var(--muted);font-size:13px;margin-top:5px}
+.tag{border:1px solid #35624f;border-radius:30px;color:var(--green);padding:7px 12px;font-size:12px}
+h2{font-size:17px;margin:24px 0 10px}.intro{color:var(--muted);line-height:1.6;max-width:780px}
+.actions{display:flex;gap:10px;flex-wrap:wrap;margin:18px 0}button,.btn{background:var(--gold);color:#151515;border:0;border-radius:10px;padding:11px 16px;font-weight:700;cursor:pointer;text-decoration:none;display:inline-block}button.secondary,.btn.secondary{background:#25354a;color:#f2f5fa;border:1px solid #40516a}button:disabled{opacity:.45;cursor:wait}
+.status{background:#0a111b;border:1px solid var(--line);border-radius:11px;padding:13px;color:var(--muted);white-space:pre-wrap;line-height:1.5}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px;margin:16px 0}.metric{padding:14px;background:#0b121d;border:1px solid var(--line);border-radius:12px}.metric b{display:block;font-size:22px;color:var(--gold)}.metric span{font-size:12px;color:var(--muted)}
+.tablewrap{overflow:auto}table{width:100%;border-collapse:collapse;min-width:650px}td,th{text-align:left;padding:12px 8px;border-bottom:1px solid var(--line);font-size:13px}th{color:var(--muted)}.ok{color:var(--green)}.bad{color:var(--red)}
+.notice{background:#241f14;border-left:3px solid var(--gold);padding:13px;border-radius:7px;color:#e8d9b8;line-height:1.55;margin-top:18px}.steps{color:var(--muted);line-height:1.8}.steps b{color:#fff}
+a{color:#e7c675}.foot{color:#8492a5;font-size:12px;margin-top:20px}
+@media(max-width:600px){main{margin:8px auto;padding:10px}.panel{padding:16px}.brand{font-size:20px}}
+</style></head><body><main><section class="panel">
+<header><div><div class="brand">TRUSTPOSITIF ACCESS</div><div class="sub">ONLINE DASHBOARD · INDONESIA PROXY</div></div><span class="tag">WEB APP</span></header>
+<p class="intro">Cari daftar proxy publik Indonesia, salin alamat proxy, lalu pasang melalui ekstensi Chrome. Ekstensi mengatur proxy pada browser dan menguji IP keluar. Portal resmi dibuka di tab Chrome yang menggunakan proxy tersebut.</p>
+<div class="actions"><button id="load">Cari Proxy Gratis Indonesia</button><a class="btn secondary" href="https://trustpositif.komdigi.go.id/" target="_blank" rel="noopener">Buka Portal Resmi</a></div>
+<div class="grid"><div class="metric"><b id="total">—</b><span>Proxy ditemukan</span></div><div class="metric"><b id="selected">—</b><span>Proxy dipilih</span></div><div class="metric"><b id="checked">—</b><span>Status uji di ekstensi</span></div></div>
+<div id="status" class="status">Klik “Cari Proxy Gratis Indonesia” untuk mengambil daftar terbaru.</div>
+<h2>Daftar proxy Indonesia</h2><div class="tablewrap"><table><thead><tr><th>Alamat proxy</th><th>Protokol</th><th>Port</th><th>Aksi</th></tr></thead><tbody id="rows"><tr><td colspan="4">Belum ada data.</td></tr></tbody></table></div>
+<h2>Cara menghubungkan ekstensi</h2>
+<div class="steps"><b>1.</b> Pasang ekstensi dari folder <code>chrome-extension</code> melalui <code>chrome://extensions</code> → Developer mode → Load unpacked.<br>
+<b>2.</b> Klik tombol <b>Salin</b> pada proxy yang ingin dicoba.<br>
+<b>3.</b> Klik ikon TRUSTPOSITIF ACCESS di Chrome, tempel IP:PORT, lalu pilih <b>Connect & Test</b>.<br>
+<b>4.</b> Jika IP keluar terdeteksi Indonesia, klik <b>Open TrustPositif</b> di ekstensi.</div>
+<div class="notice"><b>Perhatian:</b> Proxy gratis publik bukan layanan ISP/residential yang terjamin. Daftar proxy publik bisa mati, berubah, atau bukan benar-benar milik ISP. Jangan gunakan proxy publik untuk login, transaksi, atau mengirim data pribadi. Pengujian negara IP tidak menjamin portal Komdigi menerima koneksi tersebut. Aplikasi ini bukan layanan resmi Komdigi.</div>
+<div class="foot">Hosting: Cloudflare Pages · API: Pages Functions · Browser routing: Chrome Extension Manifest V3</div>
+</section></main>
+<script>
+const $=id=>document.getElementById(id);let list=[];
+function say(t){$('status').textContent=t}
+$('load').onclick=async()=>{let b=$('load');b.disabled=true;say('Mengambil daftar proxy gratis…');try{let r=await fetch('/api/proxies');let j=await r.json();if(!r.ok||!j.ok)throw Error(j.error||'API tidak tersedia');list=j.proxies||[];$('total').textContent=list.length;$('rows').innerHTML=list.length?list.map((p,i)=>{let [host,port]=p.split(':');return `<tr><td>${host}</td><td>HTTP</td><td>${port||'—'}</td><td><button class="secondary" data-i="${i}">Salin</button></td></tr>`}).join(''):'<tr><td colspan="4">Tidak ada proxy tersedia saat ini.</td></tr>';document.querySelectorAll('[data-i]').forEach(btn=>btn.onclick=async()=>{let p=list[+btn.dataset.i];try{await navigator.clipboard.writeText(p);$('selected').textContent=p;say('Proxy '+p+' disalin. Buka ekstensi Chrome dan tempel alamat tersebut.')}catch(e){say('Salin otomatis gagal. Salin manual: '+p)}});say(`Berhasil memuat ${list.length} proxy dari sumber daftar publik. Salin salah satu alamat untuk diuji melalui ekstensi Chrome.`)}catch(e){say('Tidak dapat memuat daftar proxy: '+e.message+'. Coba lagi nanti.')}finally{b.disabled=false}};
+</script></body></html>
