@@ -160,7 +160,7 @@
         <thead><tr>
           <th style="width:44px">#</th>
           <th>DOMAIN</th>
-          <th style="width:150px">STATUS</th>
+          <th style="width:220px">STATUS</th>
           <th style="width:140px">DETAIL</th>
           <th style="width:110px">WAKTU</th>
         </tr></thead>
@@ -263,7 +263,7 @@ function updateStats(){
      blocked    → Diblokir
      listed     → Terdaftar
      safe       → Tidak diblokir
-     not_found  → Domain tidak ada
+     not_found  → Domain tidak ada/Tidak diblokir
      unknown    → Tidak terdaftar
      error      → Error
    ============================================================ */
@@ -294,7 +294,7 @@ function renderResults(){
       case "safe":
         label = "Tidak diblokir";   cls = "p-ok";    break;
       case "not_found":
-        label = "Domain tidak ada"; cls = "p-muted"; break;
+        label = "Domain tidak ada/Tidak diblokir"; cls = "p-muted"; break;
       case "unknown":
         label = "Tidak terdaftar";  cls = "p-muted"; break;
       case "error":
@@ -336,7 +336,7 @@ function recordResult(domain, status, detail, listed, dns){
   if(status === "blocked")         state.blocked++;
   else if(status === "listed")     state.listed++;
   else if(status === "safe")       state.safe++;
-  else if(status === "not_found")  state.safe++;   // domain tidak ada = tidak diblokir
+  else if(status === "not_found")  state.safe++;
   else if(status === "error")      state.errors++;
   else                             state.unknown++;
   saveResults();
