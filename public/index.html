@@ -145,7 +145,8 @@
       <span class="stat-pill"><span class="dot" style="background:var(--bad)"></span>Diblokir: <b id="sBlocked">0</b></span>
       <span class="stat-pill"><span class="dot" style="background:var(--warn)"></span>Terdaftar: <b id="sListed">0</b></span>
       <span class="stat-pill"><span class="dot" style="background:var(--accent2)"></span>Aman: <b id="sSafe">0</b></span>
-      <span class="stat-pill"><span class="dot" style="background:var(--muted)"></span>Error: <b id="sErr">0</b></span>
+      <span class="stat-pill"><span class="dot" style="background:var(--muted)"></span>Unknown: <b id="sUnknown">0</b></span>
+      <span class="stat-pill"><span class="dot" style="background:var(--bad)"></span>Error: <b id="sErr">0</b></span>
       <span>Progress: <b id="sPct">0%</b></span>
       <span style="color:var(--muted)">· <span id="listInfo">TrustPositif: belum dimuat</span></span>
     </div>
@@ -153,15 +154,15 @@
   </div>
 
   <div class="panel">
-    <h2>📑 Hasil</h2>
+    <h2>📑 HASIL</h2>
     <div class="tblwrap">
       <table>
         <thead><tr>
           <th style="width:44px">#</th>
-          <th>Domain</th>
-          <th style="width:120px">Status</th>
-          <th>Detail</th>
-          <th style="width:110px">Waktu</th>
+          <th>DOMAIN</th>
+          <th style="width:120px">STATUS</th>
+          <th style="width:140px">DETAIL</th>
+          <th style="width:110px">WAKTU</th>
         </tr></thead>
         <tbody id="tbody"></tbody>
       </table>
@@ -191,7 +192,7 @@ const state = {
   autoOn: false,
   autoTimer: null,
   nextAuto: null,
-  done: 0, blocked: 0, listed: 0, safe: 0, errors: 0
+  done: 0, blocked: 0, listed: 0, safe: 0, unknown: 0, errors: 0
 };
 
 /* ============================================================
@@ -249,6 +250,7 @@ function updateStats(){
   $("sBlocked").textContent = state.blocked;
   if($("sListed")) $("sListed").textContent = state.listed;
   $("sSafe").textContent    = state.safe;
+  if($("sUnknown")) $("sUnknown").textContent = state.unknown;
   $("sErr").textContent     = state.errors;
   const pct = total ? Math.round(state.done / total * 100) : 0;
   $("sPct").textContent = pct + "%";
@@ -257,8 +259,8 @@ function updateStats(){
 }
 
 /* ============================================================
-   RENDER TABEL — TrustPositif & DNS disembunyikan
-   (tetap tersimpan di state.results untuk CSV)
+   RENDER TABEL — 4 kolom: Domain, Status, Detail, Waktu
+   (TrustPositif & DNS disembunyikan tapi tetap di state)
    ============================================================ */
 function renderResults(){
   const tbody = $("tbody");
@@ -269,7 +271,8 @@ function renderResults(){
     if(s === "blocked") return 0;
     if(s === "listed")  return 1;
     if(s === "safe")    return 2;
-    return 3;
+    if(s === "error")   return 3;
+    return 4;
   };
   entries.sort((a,b) => rank(a[1].status) - rank(b[1].status));
 
@@ -298,7 +301,7 @@ function renderResults(){
 }
 
 /* ============================================================
-   SIMPAN HASIL
+   SIMPAN HASIL — unknown dipisah dari error
    ============================================================ */
 function recordResult(domain, status, detail, listed, dns){
   if(state.results[domain]) return;
@@ -313,7 +316,8 @@ function recordResult(domain, status, detail, listed, dns){
   if(status === "blocked") state.blocked++;
   else if(status === "listed") state.listed++;
   else if(status === "safe") state.safe++;
-  else state.errors++;
+  else if(status === "error") state.errors++;
+  else state.unknown++;
   saveResults();
   updateStats();
   renderResults();
@@ -342,7 +346,7 @@ async function runCheck(){
   state.running  = true;
   state.stopFlag = false;
   state.done = 0; state.blocked = 0; state.listed = 0;
-  state.safe = 0; state.errors = 0;
+  state.safe = 0; state.unknown = 0; state.errors = 0;
   state.results = {};
   saveResults();
 
@@ -483,7 +487,7 @@ function attachEvents(){
       state.domains = [];
       state.results = {};
       state.done = 0; state.blocked = 0; state.listed = 0;
-      state.safe = 0; state.errors = 0;
+      state.safe = 0; state.unknown = 0; state.errors = 0;
       $("domains").value = "";
       localStorage.removeItem(STORAGE_KEY);
       localStorage.removeItem(RESULT_KEY);
@@ -557,7 +561,8 @@ function init(){
   state.blocked = r.filter(x => x.status === "blocked").length;
   state.listed  = r.filter(x => x.status === "listed").length;
   state.safe    = r.filter(x => x.status === "safe").length;
-  state.errors  = r.filter(x => !["blocked","listed","safe"].includes(x.status)).length;
+  state.errors  = r.filter(x => x.status === "error").length;
+  state.unknown = r.filter(x => !["blocked","listed","safe","error"].includes(x.status)).length;
 
   updateStats();
   renderResults();
