@@ -1,6 +1,5 @@
 // Netlify Function: cek domain diblokir via UDP DNS multi-resolver ISP Indonesia
-// + fallback DoH Google sebagai kontrol
-// + cache TrustPositif dari raw GitHub (alsyundawy/TrustPositif)
+// Stabil: IndiHome prioritas, retry UDP, fallback ke resolver lain + DoH Google
 // Endpoint: POST /api/check-nawala
 // Body: { "domains": ["google.com", "judionline.com", ...] }
 
@@ -28,7 +27,7 @@ const BLOCK_IPS = new Set([
 ]);
 
 /* ============================================================
-   CACHE TRUSTPOSITIF — MULTI FILE .txt DARI RAW GITHUB
+   CACHE TRUSTPOSITIF
    ============================================================ */
 const TRUSTPOSITIF_URLS = [
   "https://raw.githubusercontent.com/alsyundawy/TrustPositif/main/doh-onlydomains.txt",
@@ -61,12 +60,7 @@ async function loadTrustPositif() {
       okSources.push(url.split("/").pop());
     } catch (e) { /* skip */ }
   }
-  tpCache = {
-    set: all,
-    fetchedAt: Date.now(),
-    loaded: okSources.length > 0,
-    sources: okSources,
-  };
+  tpCache = { set: all, fetchedAt: Date.now(), loaded: okSources.length > 0, sources: okSources };
   return all;
 }
 
@@ -81,7 +75,7 @@ function isListedInTrustPositif(domain, set) {
 }
 
 /* ============================================================
-   DNS UDP QUERY
+   DNS UDP
    ============================================================ */
 function buildDnsQuery(domain, type = 1) {
   const id = randomInt(0, 65535);
@@ -177,7 +171,7 @@ function parseDnsResponse(buf) {
   return { rcode, answers, edns };
 }
 
-function queryUdp(domain, type, resolver, timeout = 3000) {
+function queryUdp(domain, type, resolver, timeout = 4000) {
   return new Promise((resolve) => {
     const sock = dgram.createSocket("udp4");
     const query = buildDnsQuery(domain, type);
@@ -200,21 +194,32 @@ function queryUdp(domain, type, resolver, timeout = 3000) {
   });
 }
 
+// Retry UDP — 3 percobaan supaya tidak flapping karena satu timeout
+async function queryUdpRetry(domain, type, resolver, timeout = 4000, retries = 2) {
+  let last = null;
+  for (let i = 0; i <= retries; i++) {
+    last = await queryUdp(domain, type, resolver, timeout);
+    if (!last.error) return last;
+    if (i < retries) await new Promise(r => setTimeout(r, 250));
+  }
+  return last;
+}
+
 /* ============================================================
-   DoH GOOGLE (kontrol)
+   DoH GOOGLE
    ============================================================ */
 async function queryDoh(domain, type = 1) {
   const url = `${GOOGLE_DOH}?name=${encodeURIComponent(domain)}&type=${type}`;
   const res = await fetch(url, {
     headers: { Accept: "application/dns-json" },
-    signal: AbortSignal.timeout(3500),
+    signal: AbortSignal.timeout(4000),
   });
   if (!res.ok) throw new Error("DoH HTTP " + res.status);
   return await res.json();
 }
 
 /* ============================================================
-   DETEKSI BLOKIR DARI RESPONS UDP
+   DETEKSI BLOKIR
    ============================================================ */
 function detectBlockFromUdp(resp) {
   if (!resp || resp.error) return null;
@@ -239,49 +244,85 @@ function detectBlockFromUdp(resp) {
 }
 
 /* ============================================================
-   checkOne — PRIORITASKAN INDIHOME
+   checkOne — STABIL:
+   - IndiHome di-retry 2x
+   - Jika IndiHome hasilkan blokir → blocked (tidak bisa ditimpa)
+   - Jika IndiHome timeout → cek ISP lain
+   - Jika semua ISP timeout, pakai Google DoH + heuristik
    ============================================================ */
 async function checkOne(domain, tpSet) {
   try {
     const listed = isListedInTrustPositif(domain, tpSet);
 
-    // Kueri semua resolver ISP secara paralel
-    const udpPromises = ISP_RESOLVERS.map(async (r) => {
-      const resp = await queryUdp(domain, 1, r.ip);
-      return { resolver: r.name, resp };
-    });
-    const udpResults = await Promise.all(udpPromises);
+    // 1) Kueri IndiHome dulu (dengan retry)
+    const indiResp = await queryUdpRetry(domain, 1, "118.98.44.10", 4000, 2);
+    const indiBlock = detectBlockFromUdp(indiResp);
 
-    console.log(`[check] ${domain} listed=${listed} ` +
-      udpResults.map(u => `${u.resolver}:${u.resp.error ? "err" : "ok(" + (u.resp.answers?.length||0) + ")"}`).join(" "));
+    console.log(`[check] ${domain} listed=${listed} IndiHome=${indiResp.error ? "err:" + indiResp.error : "ok(" + (indiResp.answers?.length||0) + ")"}${indiBlock ? " BLOCK" : ""}`);
 
-    // 1) Prioritaskan IndiHome
-    let blockHit = null;
-    const indiResult = udpResults.find(u => u.resolver === "IndiHome");
-    if (indiResult) {
-      const b = detectBlockFromUdp(indiResult.resp);
-      if (b) blockHit = { ...b, resolver: "IndiHome" };
+    // Jika IndiHome blokir → langsung blocked (prioritas mutlak)
+    if (indiBlock) {
+      return {
+        status: "blocked",
+        detail: `IndiHome: ${indiBlock.detail}${listed ? " + TrustPositif" : ""}`,
+        listed: !!listed,
+        dns: true,
+      };
     }
-    if (!blockHit) {
-      for (const { resolver, resp } of udpResults) {
-        if (resolver === "IndiHome") continue;
+
+    // 2) Jika IndiHome timeout → coba resolver ISP lain secara paralel
+    const indiErr = indiResp.error;
+    let ispBlockHit = null;
+    let ispHasA = false, ispIP = null, ispResolver = null;
+
+    if (indiErr) {
+      const others = ISP_RESOLVERS.filter(r => r.name !== "IndiHome");
+      const promises = others.map(async (r) => {
+        const resp = await queryUdpRetry(domain, 1, r.ip, 4000, 1);
+        return { resolver: r.name, resp };
+      });
+      const results = await Promise.all(promises);
+      for (const { resolver, resp } of results) {
         const b = detectBlockFromUdp(resp);
-        if (b) { blockHit = { ...b, resolver }; break; }
+        if (b && !ispBlockHit) ispBlockHit = { ...b, resolver };
+        if (!resp.error) {
+          for (const a of (resp.answers || [])) {
+            if (a.type === "A") { ispHasA = true; ispIP = a.data; ispResolver = resolver; break; }
+          }
+        }
+      }
+      if (ispBlockHit) {
+        return {
+          status: "blocked",
+          detail: `${ispBlockHit.resolver}: ${ispBlockHit.detail}${listed ? " + TrustPositif" : ""}`,
+          listed: !!listed,
+          dns: true,
+        };
       }
     }
-    const dnsBlocked = !!blockHit;
 
-    if (listed && dnsBlocked) {
-      return { status: "blocked", detail: `${blockHit.resolver}: ${blockHit.detail} + TrustPositif`, listed: true, dns: true };
-    }
-    if (listed && !dnsBlocked) {
-      return { status: "listed", detail: "Terdaftar TrustPositif (ISP belum terapkan di DNS)", listed: true, dns: false };
-    }
-    if (!listed && dnsBlocked) {
-      return { status: "blocked", detail: `${blockHit.resolver}: ${blockHit.detail}`, listed: false, dns: true };
+    // 3) IndiHome menjawab normal (bukan blokir)
+    //    Jika listed → "listed" (terdaftar, ISP belum terapkan)
+    if (listed) {
+      // Cek apakah IndiHome punya A
+      const indiHasA = !indiErr && (indiResp.answers || []).some(a => a.type === "A");
+      if (indiHasA) {
+        const a = (indiResp.answers || []).find(x => x.type === "A");
+        return { status: "listed", detail: `IndiHome: A → ${a.data} (terdaftar TrustPositif, ISP belum blokir)`, listed: true, dns: false };
+      }
+      // Tidak ada A di IndiHome tapi listed → tetap terdaftar
+      return { status: "listed", detail: "Terdaftar TrustPositif (DNS belum blokir)", listed: true, dns: false };
     }
 
-    // 2) Cek DoH Google
+    // 4) IndiHome punya A → aman
+    if (!indiErr) {
+      for (const a of (indiResp.answers || [])) {
+        if (a.type === "A") return { status: "safe", detail: `IndiHome: A → ${a.data}`, listed: false, dns: false };
+        if (a.type === "CNAME") return { status: "safe", detail: `IndiHome: CNAME → ${a.data}`, listed: false, dns: false };
+      }
+    }
+
+    // 5) Cek DoH Google sebagai kontrol
     let googleHasA = false, googleIP = null, googleRcode = null;
     try {
       const doh = await queryDoh(domain, 1);
@@ -297,48 +338,22 @@ async function checkOne(domain, tpSet) {
       }
     } catch (e) { /* ignore */ }
 
-    const indiResp = indiResult ? indiResult.resp : null;
-    const indiErr = indiResp && indiResp.error;
-    const indiRcode = indiResp && !indiErr ? indiResp.rcode : null;
-    const indiAnswers = (indiResp && indiResp.answers) || [];
-
-    // 3) IndiHome timeout, tapi Google punya A → blocked
+    // 6) IndiHome timeout + Google A → blocked (indikasi)
     if (indiErr && googleHasA) {
       return { status: "blocked", detail: `IndiHome timeout, Google A → ${googleIP}`, listed: false, dns: true };
     }
 
-    // 4) IndiHome NXDOMAIN/NODATA, tapi Google punya A → blocked
-    if (!indiErr && googleHasA && (indiRcode !== 0 || indiAnswers.length === 0)) {
+    // 7) IndiHome NXDOMAIN/NODATA + Google A → blocked
+    if (!indiErr && googleHasA && (indiResp.rcode !== 0 || (indiResp.answers||[]).length === 0)) {
       return { status: "blocked", detail: `IndiHome NXDOMAIN/NODATA, Google A → ${googleIP}`, listed: false, dns: true };
     }
 
-    // 5) IndiHome punya A record → safe
-    for (const a of indiAnswers) {
-      if (a.type === "A") return { status: "safe", detail: `IndiHome: A → ${a.data}`, listed: false, dns: false };
-    }
-    for (const a of indiAnswers) {
-      if (a.type === "CNAME") return { status: "safe", detail: `IndiHome: CNAME → ${a.data}`, listed: false, dns: false };
-    }
-
-    // 6) Fallback ke resolver ISP lain
-    let ispHasA = false, ispIP = null, ispResolver = null;
-    for (const { resolver, resp } of udpResults) {
-      if (resp.error) continue;
-      for (const a of (resp.answers || [])) {
-        if (a.type === "A") { ispHasA = true; ispIP = a.data; ispResolver = resolver; break; }
-      }
-      if (ispHasA) break;
-    }
-
-    if (googleHasA && !ispHasA) {
-      return { status: "blocked", detail: `ISP tidak menjawab A, Google A → ${googleIP}`, listed: false, dns: true };
-    }
-
+    // 8) Fallback ke ISP lain yang menjawab A
     if (ispHasA) {
       return { status: "safe", detail: `${ispResolver}: A → ${ispIP}`, listed: false, dns: false };
     }
 
-    // 7) Google NXDOMAIN — domain tidak ada, ATAU semua ISP timeout (unknown)
+    // 9) Google NXDOMAIN
     if (googleRcode === 3) {
       if (indiErr) {
         return { status: "unknown", detail: "IndiHome timeout, Google NXDOMAIN", listed: false, dns: false };
