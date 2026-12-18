@@ -40,10 +40,13 @@ jobs:
           echo "Jumlah domain unik:"
           wc -l trustpositif.txt
 
-      - name: Pecah jadi bagian kecil (max 8 MB per part)
+      - name: Pecah + gzip tiap part (8 MB)
         run: |
           mkdir -p parts
           split -b 8M -d --additional-suffix=.txt trustpositif.txt parts/trustpositif-part
+          for f in parts/trustpositif-part*.txt; do
+            gzip -9 "$f"
+          done
           ls -la parts/
           echo "Total parts:"
           ls parts/ | wc -l
@@ -56,15 +59,17 @@ jobs:
         run: |
           for i in $(seq 0 99); do
             num=$(printf "%02d" $i)
-            public_id="trustpositif-part${num}"
-            TIMESTAMP=$(date +%s)
-            SIG=$(printf "public_id=%s&timestamp=%s%s" "$public_id" "$TIMESTAMP" "$API_SECRET" | sha1sum | cut -d' ' -f1)
-            curl -sS -X POST "https://api.cloudinary.com/v1_1/${CLOUD_NAME}/raw/destroy" \
-              -F "public_id=${public_id}" \
-              -F "timestamp=${TIMESTAMP}" \
-              -F "api_key=${API_KEY}" \
-              -F "signature=${SIG}" \
-              > /dev/null 2>&1 || true
+            for suffix in "" "-gz"; do
+              public_id="trustpositif-part${num}${suffix}"
+              TIMESTAMP=$(date +%s)
+              SIG=$(printf "public_id=%s&timestamp=%s%s" "$public_id" "$TIMESTAMP" "$API_SECRET" | sha1sum | cut -d' ' -f1)
+              curl -sS -X POST "https://api.cloudinary.com/v1_1/${CLOUD_NAME}/raw/destroy" \
+                -F "public_id=${public_id}" \
+                -F "timestamp=${TIMESTAMP}" \
+                -F "api_key=${API_KEY}" \
+                -F "signature=${SIG}" \
+                > /dev/null 2>&1 || true
+            done
           done
           echo "Hapus part lama selesai."
 
@@ -74,9 +79,9 @@ jobs:
           API_KEY: ${{ secrets.CLOUDINARY_API_KEY }}
           API_SECRET: ${{ secrets.CLOUDINARY_API_SECRET }}
         run: |
-          for f in parts/trustpositif-part*.txt; do
+          for f in parts/trustpositif-part*.txt.gz; do
             fname=$(basename "$f")
-            public_id="${fname%.txt}"
+            public_id="${fname%.txt.gz}-gz"
             echo "=== Upload $fname → public_id=$public_id ==="
             TIMESTAMP=$(date +%s)
             SIG=$(printf "public_id=%s&timestamp=%s%s" "$public_id" "$TIMESTAMP" "$API_SECRET" | sha1sum | cut -d' ' -f1)
