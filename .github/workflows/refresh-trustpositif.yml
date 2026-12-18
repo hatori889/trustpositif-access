@@ -40,13 +40,34 @@ jobs:
           echo "Jumlah domain unik:"
           wc -l trustpositif.txt
 
-      - name: Pecah jadi bagian kecil (max 45 MB per part)
+      - name: Pecah jadi bagian kecil (max 8 MB per part)
         run: |
           mkdir -p parts
-          split -b 45M -d --additional-suffix=.txt trustpositif.txt parts/trustpositif-part
+          split -b 8M -d --additional-suffix=.txt trustpositif.txt parts/trustpositif-part
           ls -la parts/
           echo "Total parts:"
           ls parts/ | wc -l
+
+      - name: Hapus part lama di Cloudinary (opsional)
+        env:
+          CLOUD_NAME: ${{ secrets.CLOUDINARY_CLOUD_NAME }}
+          API_KEY: ${{ secrets.CLOUDINARY_API_KEY }}
+          API_SECRET: ${{ secrets.CLOUDINARY_API_SECRET }}
+        run: |
+          # Hapus part lama part00..part99 (kalau ada) supaya tidak numpuk
+          for i in $(seq 0 99); do
+            num=$(printf "%02d" $i)
+            public_id="trustpositif-part${num}"
+            TIMESTAMP=$(date +%s)
+            SIG=$(printf "public_id=%s&timestamp=%s%s" "$public_id" "$TIMESTAMP" "$API_SECRET" | sha1sum | cut -d' ' -f1)
+            curl -sS -X POST "https://api.cloudinary.com/v1_1/${CLOUD_NAME}/raw/destroy" \
+              -F "public_id=${public_id}" \
+              -F "timestamp=${TIMESTAMP}" \
+              -F "api_key=${API_KEY}" \
+              -F "signature=${SIG}" \
+              > /dev/null 2>&1 || true
+          done
+          echo "Pembersihan part lama selesai (tidak masalah kalau ada not found)"
 
       - name: Upload semua part ke Cloudinary
         env:
@@ -54,11 +75,8 @@ jobs:
           API_KEY: ${{ secrets.CLOUDINARY_API_KEY }}
           API_SECRET: ${{ secrets.CLOUDINARY_API_SECRET }}
         run: |
-          # Hapus part lama (opsional) — kita overwrite part1..partN
-          # Upload semua part
           for f in parts/trustpositif-part*.txt; do
             fname=$(basename "$f")
-            # public_id tanpa ekstensi (Cloudinary akan simpan apa adanya)
             public_id="${fname%.txt}"
             echo "=== Upload $fname → public_id=$public_id ==="
             TIMESTAMP=$(date +%s)
