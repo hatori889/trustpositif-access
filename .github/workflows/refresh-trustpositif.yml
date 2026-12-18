@@ -48,13 +48,12 @@ jobs:
           echo "Total parts:"
           ls parts/ | wc -l
 
-      - name: Hapus part lama di Cloudinary (opsional)
+      - name: Hapus part lama di Cloudinary
         env:
           CLOUD_NAME: ${{ secrets.CLOUDINARY_CLOUD_NAME }}
           API_KEY: ${{ secrets.CLOUDINARY_API_KEY }}
           API_SECRET: ${{ secrets.CLOUDINARY_API_SECRET }}
         run: |
-          # Hapus part lama part00..part99 (kalau ada) supaya tidak numpuk
           for i in $(seq 0 99); do
             num=$(printf "%02d" $i)
             public_id="trustpositif-part${num}"
@@ -67,7 +66,7 @@ jobs:
               -F "signature=${SIG}" \
               > /dev/null 2>&1 || true
           done
-          echo "Pembersihan part lama selesai (tidak masalah kalau ada not found)"
+          echo "Hapus part lama selesai."
 
       - name: Upload semua part ke Cloudinary
         env:
