@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Cek Nawala Massal — Multi-Tab</title>
+<title>Cek Nawala Realtime — Batch DNS Checker</title>
 <style>
   :root{
     --bg:#070b14; --bg2:#0d1424; --panel:#111a2e; --panel2:#16213a;
@@ -12,70 +12,49 @@
     --bad:#ef4444; --glow:0 0 24px rgba(56,189,248,.25);
   }
   *{box-sizing:border-box}
-  html,body{margin:0;padding:0}
   body{
     font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
     background:
       radial-gradient(1200px 600px at 10% -10%, rgba(56,189,248,.10), transparent 60%),
       radial-gradient(1000px 500px at 110% 10%, rgba(129,140,248,.10), transparent 60%),
       var(--bg);
-    color:var(--text); min-height:100vh; padding:24px;
+    color:var(--text); min-height:100vh; padding:24px; margin:0;
   }
   .wrap{max-width:1180px;margin:0 auto}
-
-  /* HEADER */
   header{display:flex;align-items:center;gap:14px;margin-bottom:22px}
-  .logo{
-    width:46px;height:46px;border-radius:13px;display:grid;place-items:center;
-    background:linear-gradient(135deg,var(--accent),var(--accent2));
-    box-shadow:var(--glow);font-size:24px;
-  }
+  .logo{width:46px;height:46px;border-radius:13px;display:grid;place-items:center;
+        background:linear-gradient(135deg,var(--accent),var(--accent2));
+        box-shadow:var(--glow);font-size:24px}
   h1{font-size:1.35rem;margin:0;letter-spacing:-.02em}
   .sub{color:var(--muted);font-size:.82rem;margin-top:2px}
-
-  /* CARDS */
-  .panel{
-    background:linear-gradient(180deg,var(--panel),var(--bg2));
-    border:1px solid var(--border);border-radius:16px;padding:18px;
-    margin-bottom:16px;box-shadow:0 10px 30px rgba(0,0,0,.35);
-    backdrop-filter:blur(6px);
-  }
+  .panel{background:linear-gradient(180deg,var(--panel),var(--bg2));
+         border:1px solid var(--border);border-radius:16px;padding:18px;
+         margin-bottom:16px;box-shadow:0 10px 30px rgba(0,0,0,.35)}
   .panel h2{font-size:.78rem;text-transform:uppercase;letter-spacing:.09em;
             color:var(--muted);margin:0 0 12px;font-weight:700}
-
-  textarea{
-    width:100%;min-height:150px;background:var(--panel2);color:var(--text);
-    border:1px solid var(--border);border-radius:11px;padding:12px;
-    font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.84rem;
-    resize:vertical;outline:none;transition:.2s;
-  }
+  textarea{width:100%;min-height:150px;background:var(--panel2);color:var(--text);
+           border:1px solid var(--border);border-radius:11px;padding:12px;
+           font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.84rem;
+           resize:vertical;outline:none;transition:.2s}
   textarea:focus{border-color:var(--accent);box-shadow:0 0 0 3px rgba(56,189,248,.12)}
   label{display:block;font-size:.74rem;color:var(--muted);margin:10px 0 5px;
         text-transform:uppercase;letter-spacing:.05em;font-weight:600}
   input[type=number],input[type=text],select{
     background:var(--panel2);color:var(--text);border:1px solid var(--border);
-    border-radius:9px;padding:9px 11px;font-size:.84rem;width:100%;outline:none;
-  }
+    border-radius:9px;padding:9px 11px;font-size:.84rem;width:100%;outline:none}
   input:focus,select:focus{border-color:var(--accent)}
   .row{display:flex;gap:12px;flex-wrap:wrap}
   .row > div{flex:1;min-width:150px}
-
-  /* BUTTONS */
-  button{
-    background:linear-gradient(135deg,var(--accent),var(--accent2));
-    color:#04121f;border:none;border-radius:10px;padding:11px 18px;
-    font-weight:700;cursor:pointer;font-size:.85rem;transition:.18s;
-    box-shadow:0 4px 14px rgba(56,189,248,.25);
-  }
+  button{background:linear-gradient(135deg,var(--accent),var(--accent2));
+         color:#04121f;border:none;border-radius:10px;padding:11px 18px;
+         font-weight:700;cursor:pointer;font-size:.85rem;transition:.18s;
+         box-shadow:0 4px 14px rgba(56,189,248,.25)}
   button:hover{transform:translateY(-1px);box-shadow:0 6px 20px rgba(56,189,248,.35)}
   button:disabled{opacity:.4;cursor:not-allowed;transform:none;box-shadow:none}
-  button.ghost{background:transparent;border:1px solid var(--border);color:var(--text);
-               box-shadow:none}
+  button.ghost{background:transparent;border:1px solid var(--border);color:var(--text);box-shadow:none}
   button.ghost:hover{border-color:var(--accent);color:var(--accent)}
   button.danger{background:linear-gradient(135deg,#ef4444,#f97316);color:#fff}
   .flexbtns{display:flex;gap:9px;flex-wrap:wrap;margin-top:14px}
-
-  /* PROGRESS */
   .bar{height:9px;background:var(--panel2);border-radius:99px;overflow:hidden;margin:6px 0 14px}
   .bar > i{display:block;height:100%;width:0;border-radius:99px;
            background:linear-gradient(90deg,var(--accent),var(--accent2));
@@ -84,12 +63,9 @@
   .stats b{color:var(--text);font-variant-numeric:tabular-nums}
   .stat-pill{display:flex;align-items:center;gap:6px}
   .dot{width:8px;height:8px;border-radius:50%}
-
-  /* TABLE */
-  .tblwrap{max-height:480px;overflow:auto;border:1px solid var(--border);border-radius:12px}
+  .tblwrap{max-height:520px;overflow:auto;border:1px solid var(--border);border-radius:12px}
   table{width:100%;border-collapse:collapse;font-size:.81rem}
-  th,td{padding:9px 12px;border-bottom:1px solid var(--border);text-align:left;
-        vertical-align:top}
+  th,td{padding:9px 12px;border-bottom:1px solid var(--border);text-align:left;vertical-align:top}
   th{position:sticky;top:0;background:var(--panel);color:var(--muted);
      font-weight:700;font-size:.7rem;text-transform:uppercase;letter-spacing:.06em;z-index:1}
   tbody tr:hover{background:rgba(56,189,248,.05)}
@@ -100,14 +76,13 @@
   .p-warn{background:rgba(245,158,11,.15);color:var(--warn)}
   .p-muted{background:rgba(125,141,176,.15);color:var(--muted)}
   .mono{font-family:ui-monospace,Menlo,Consolas,monospace}
-
-  /* LOG */
   .log{background:#050a13;border:1px solid var(--border);border-radius:10px;
        padding:10px 12px;font-family:ui-monospace,monospace;font-size:.72rem;
        max-height:130px;overflow:auto;color:var(--muted);line-height:1.6}
   .log b{color:var(--accent)}
-
-  /* AUTO CHECK SWITCH */
+  .hint{font-size:.74rem;color:var(--muted);margin-top:8px;line-height:1.6}
+  .warnbox{background:rgba(245,158,11,.07);border:1px solid rgba(245,158,11,.3);
+           border-radius:10px;padding:10px 12px;font-size:.76rem;color:#fcd34d;margin-top:10px}
   .switch{display:flex;align-items:center;gap:10px;font-size:.82rem;color:var(--muted)}
   .toggle{position:relative;width:44px;height:24px;background:var(--panel2);
           border-radius:99px;border:1px solid var(--border);cursor:pointer;transition:.2s}
@@ -115,16 +90,6 @@
                  border-radius:50%;background:var(--muted);transition:.2s}
   .toggle.on{background:rgba(34,197,94,.2);border-color:var(--ok)}
   .toggle.on::after{left:22px;background:var(--ok)}
-
-  .tabstatus{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
-  .tabchip{font-size:.7rem;padding:4px 10px;border-radius:8px;background:var(--panel2);
-           border:1px solid var(--border);color:var(--muted)}
-  .tabchip.active{border-color:var(--accent);color:var(--accent)}
-  .tabchip.done{border-color:var(--ok);color:var(--ok)}
-
-  .hint{font-size:.74rem;color:var(--muted);margin-top:8px;line-height:1.6}
-  .warnbox{background:rgba(245,158,11,.07);border:1px solid rgba(245,158,11,.3);
-           border-radius:10px;padding:10px 12px;font-size:.76rem;color:#fcd34d;margin-top:10px}
   @media(max-width:640px){body{padding:14px}h1{font-size:1.1rem}}
 </style>
 </head>
@@ -134,45 +99,44 @@
   <header>
     <div class="logo">🛡️</div>
     <div>
-      <h1>Cek Nawala Massal</h1>
-      <div class="sub">Multi-tab parallel · 25 domain/tab · auto-check tiap 10 menit</div>
+      <h1>Cek Nawala Realtime</h1>
+      <div class="sub">Kueri DNS langsung ke resolver IndiHome · tanpa batas · tanpa tab</div>
     </div>
   </header>
 
-  <!-- ================= INPUT ================= -->
   <div class="panel">
     <h2>📋 Daftar Domain</h2>
     <textarea id="domains" placeholder="Satu domain per baris, atau pisahkan koma/spasi:
 google.com
 judionline.com
 situsdewasa.net
-https://contoh.co.id/path
 sub.domain.com"></textarea>
-    <div class="hint">
-      URL lengkap otomatis dinormalisasi jadi hostname · duplikat dihapus ·
-      <b id="countInfo">0 domain</b>
-    </div>
+    <div class="hint">URL lengkap otomatis dinormalisasi · duplikat dihapus · <b id="countInfo">0 domain</b></div>
 
     <div class="row" style="margin-top:14px">
       <div>
-        <label>Domain per tab</label>
-        <input type="number" id="perTab" value="25" min="1" max="25">
-      </div>
-      <div>
-        <label>Tab paralel</label>
-        <input type="number" id="parallel" value="4" min="1" max="8">
-      </div>
-      <div>
-        <label>Mode</label>
-        <select id="mode">
-          <option value="popup">Popup tab (disarankan)</option>
-          <option value="iframe">Iframe (tanpa popup)</option>
+        <label>Resolver DNS</label>
+        <select id="resolver">
+          <option value="118.98.44.10">IndiHome (118.98.44.10)</option>
+          <option value="198.0.0.1">Telkomsel (198.0.0.1)</option>
+          <option value="180.131.144.144">Biznet (180.131.144.144)</option>
+          <option value="103.12.160.2">First Media (103.12.160.2)</option>
+          <option value="202.152.2.2">MyRepublic (202.152.2.2)</option>
+          <option value="8.8.8.8">Google DNS (kontrol, tidak blokir)</option>
         </select>
+      </div>
+      <div>
+        <label>Endpoint backend</label>
+        <input type="text" id="endpoint" value="cek-nawala.php">
+      </div>
+      <div>
+        <label>Batch per request</label>
+        <input type="number" id="batch" value="50" min="1" max="200">
       </div>
     </div>
 
     <div class="flexbtns">
-      <button id="startBtn">▶️ Mulai Cek Sekarang</button>
+      <button id="startBtn">▶️ Mulai Cek</button>
       <button id="stopBtn" class="danger" disabled>⏹️ Stop</button>
       <button id="csvBtn" class="ghost">⬇️ Ekspor CSV</button>
       <button id="jsonBtn" class="ghost">⬇️ Ekspor JSON</button>
@@ -180,12 +144,10 @@ sub.domain.com"></textarea>
     </div>
 
     <div class="warnbox">
-      ⚠️ Izinkan <b>popup</b> untuk halaman ini agar tab pengecekan bisa terbuka.
-      Jika popup diblokir, ganti mode ke <b>Iframe</b> (lebih lambat tapi tanpa izin).
+      ⚠️ Butuh backend PHP (<b>cek-nawala.php</b>) di folder yang sama. Lihat kode di bawah — cukup satu file, jalan di hosting mana saja (cPanel/XAMPP/VPS).
     </div>
   </div>
 
-  <!-- ================= AUTO CHECK ================= -->
   <div class="panel">
     <h2>⏱️ Pengecekan Otomatis</h2>
     <div class="switch">
@@ -195,7 +157,6 @@ sub.domain.com"></textarea>
     <div class="hint" id="autoInfo">Auto-check: <b>nonaktif</b> · next: —</div>
   </div>
 
-  <!-- ================= PROGRESS ================= -->
   <div class="panel">
     <h2>📊 Progress</h2>
     <div class="bar"><i id="progressBar"></i></div>
@@ -207,24 +168,20 @@ sub.domain.com"></textarea>
       <span class="stat-pill"><span class="dot" style="background:var(--warn)"></span>Error: <b id="sErr">0</b></span>
       <span>Progress: <b id="sPct">0%</b></span>
     </div>
-    <div class="tabstatus" id="tabStatus"></div>
     <div class="log" id="logBox" style="margin-top:12px">Siap.</div>
   </div>
 
-  <!-- ================= HASIL ================= -->
   <div class="panel">
-    <h2>📑 Hasil Pengecekan</h2>
+    <h2>📑 Hasil</h2>
     <div class="tblwrap">
       <table>
-        <thead>
-          <tr>
-            <th style="width:44px">#</th>
-            <th>Domain</th>
-            <th style="width:130px">Status</th>
-            <th>Detail</th>
-            <th style="width:120px">Waktu</th>
-          </tr>
-        </thead>
+        <thead><tr>
+          <th style="width:44px">#</th>
+          <th>Domain</th>
+          <th style="width:130px">Status</th>
+          <th>Detail</th>
+          <th style="width:120px">Waktu</th>
+        </tr></thead>
         <tbody id="tbody"></tbody>
       </table>
     </div>
@@ -236,24 +193,21 @@ sub.domain.com"></textarea>
 /* ============================================================
    KONFIGURASI
    ============================================================ */
-const TARGET_URL   = "https://toolnesia.com/cek-nawala/index.php";
-const STORAGE_KEY  = "nawala_domains_v1";
-const RESULT_KEY   = "nawala_results_v1";
+const STORAGE_KEY = "nawala_domains_v2";
+const RESULT_KEY  = "nawala_results_v2";
 const AUTO_MINUTES = 10;
-const WORKER_KEY   = "nawala_worker";   // channel worker <-> main
 
 /* ============================================================
    STATE
    ============================================================ */
 const state = {
   domains: [],
-  results: {},        // domain -> {status, detail, time}
+  results: {},
   running: false,
   stopFlag: false,
   autoOn: false,
   autoTimer: null,
   nextAuto: null,
-  workers: [],        // {id, domains, status, win}
   done: 0, blocked: 0, safe: 0, errors: 0
 };
 
@@ -281,7 +235,6 @@ function normalizeDomain(line){
   if(!/^[a-z0-9.-]+\.[a-z]{2,}$/.test(s)) return null;
   return s;
 }
-
 function parseDomains(text){
   const set = new Set();
   for(const p of text.split(/[\s,;]+/)){
@@ -290,24 +243,13 @@ function parseDomains(text){
   }
   return [...set];
 }
-
-function saveDomains(){
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(state.domains));
-}
+function saveDomains(){ localStorage.setItem(STORAGE_KEY, JSON.stringify(state.domains)); }
 function loadDomains(){
-  try{
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if(raw) state.domains = JSON.parse(raw);
-  }catch(e){ state.domains = []; }
+  try{ const r = localStorage.getItem(STORAGE_KEY); if(r) state.domains = JSON.parse(r); }catch(e){}
 }
-function saveResults(){
-  try{ localStorage.setItem(RESULT_KEY, JSON.stringify(state.results)); }catch(e){}
-}
+function saveResults(){ try{ localStorage.setItem(RESULT_KEY, JSON.stringify(state.results)); }catch(e){} }
 function loadResults(){
-  try{
-    const raw = localStorage.getItem(RESULT_KEY);
-    if(raw) state.results = JSON.parse(raw);
-  }catch(e){ state.results = {}; }
+  try{ const r = localStorage.getItem(RESULT_KEY); if(r) state.results = JSON.parse(r); }catch(e){}
 }
 
 /* ============================================================
@@ -330,474 +272,114 @@ function renderResults(){
   const tbody = $("tbody");
   tbody.innerHTML = "";
   const entries = Object.entries(state.results);
-  // urutkan: diblokir dulu
-  entries.sort((a,b)=>{
-    const sa = a[1].status, sb = b[1].status;
-    const rank = s => s==="blocked"?0 : s==="safe"?1 : 2;
-    return rank(sa) - rank(sb);
-  });
+  const rank = s => s==="blocked"?0 : s==="safe"?1 : 2;
+  entries.sort((a,b)=> rank(a[1].status) - rank(b[1].status));
   entries.forEach(([domain, r], i)=>{
     const tr = document.createElement("tr");
     let pill = `<span class="pill p-muted">? ${r.status||""}</span>`;
     if(r.status === "blocked") pill = `<span class="pill p-bad">⛔ Diblokir</span>`;
     else if(r.status === "safe") pill = `<span class="pill p-ok">✅ Aman</span>`;
     else if(r.status === "error") pill = `<span class="pill p-warn">⚠️ Error</span>`;
-    else if(r.status === "unknown") pill = `<span class="pill p-muted">❔ Unknown</span>`;
+    else pill = `<span class="pill p-muted">❔ Unknown</span>`;
     tr.innerHTML = `
       <td class="mono" style="color:var(--muted)">${i+1}</td>
       <td class="mono">${domain}</td>
       <td>${pill}</td>
       <td style="font-size:.76rem;color:var(--muted)">${r.detail||""}</td>
-      <td class="mono" style="font-size:.72rem;color:var(--muted)">${r.time||""}</td>
-    `;
+      <td class="mono" style="font-size:.72rem;color:var(--muted)">${r.time||""}</td>`;
     tbody.appendChild(tr);
   });
 }
 
-function renderTabs(){
-  const box = $("tabStatus");
-  box.innerHTML = "";
-  state.workers.forEach(w=>{
-    const chip = document.createElement("span");
-    chip.className = "tabchip " + (w.status==="done"?"done":w.status==="active"?"active":"");
-    chip.textContent = `Tab ${w.id}: ${w.domains.length} domain · ${w.status}`;
-    box.appendChild(chip);
+/* ============================================================
+   CEK DOMAIN VIA BACKEND (batch)
+   ============================================================ */
+async function checkBatch(domains, resolver){
+  const endpoint = $("endpoint").value.trim();
+  const url = endpoint + (endpoint.includes("?") ? "&" : "?")
+            + "resolver=" + encodeURIComponent(resolver);
+
+  const body = JSON.stringify({ domains });
+  const res = await fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body
   });
+  if(!res.ok) throw new Error("HTTP " + res.status);
+  return await res.json();  // { results: { domain: {status, detail} } }
 }
 
-/* ============================================================
-   WORKER / TAB MANAGEMENT
-   ------------------------------------------------
-   Setiap "worker" = 1 tab/jendela yang mengecek 25 domain.
-   Komunikasi:
-     - main -> tab : localStorage.setItem(WORKER_KEY, JSON)
-     - tab -> main : window.opener.postMessage({type:'nawala-result', ...})
-   ============================================================ */
-
-function buildWorkerPayload(id, domains){
-  return {
-    id,
-    domains,
-    target: TARGET_URL,
-    createdAt: Date.now()
+function recordResult(domain, status, detail){
+  if(state.results[domain]) return;
+  state.results[domain] = {
+    status,
+    detail: (detail||"").slice(0,200),
+    time: new Date().toLocaleTimeString()
   };
-}
-
-/**
- * Membuka tab worker. Jika popup diblokir, fallback ke iframe.
- */
-function openWorkerTab(worker){
-  const payload = buildWorkerPayload(worker.id, worker.domains);
-
-  if($("mode").value === "popup"){
-    try{
-      const win = window.open(
-        "about:blank",
-        "nawala_worker_" + worker.id,
-        "width=1024,height=768,menubar=yes,toolbar=yes,location=yes"
-      );
-      if(!win) throw new Error("popup blocked");
-      worker.win = win;
-      worker.status = "active";
-
-      // Tulis halaman worker ke tab baru
-      win.document.open();
-      win.document.write(workerPageHTML(payload));
-      win.document.close();
-      renderTabs();
-      log(`Tab #${worker.id} dibuka untuk ${worker.domains.length} domain`, "#38bdf8");
-      return true;
-    }catch(e){
-      log(`Popup #${worker.id} diblokir: ${e.message}`, "#ef4444");
-      return false;
-    }
-  } else {
-    // mode iframe
-    const ifr = document.createElement("iframe");
-    ifr.style.display = "none";
-    ifr.srcdoc = workerPageHTML(payload);
-    document.body.appendChild(ifr);
-    worker.iframe = ifr;
-    worker.status = "active";
-    renderTabs();
-    log(`Iframe #${worker.id} dimuat untuk ${worker.domains.length} domain`, "#38bdf8");
-    return true;
-  }
-}
-
-/**
- * Halaman yang dijalankan DI DALAM tab worker.
- * Ia membuka TARGET_URL (Toolnesia) di iframe, mengisi 25 domain, klik cek,
- * lalu membaca hasil & mengirim balik ke opener/parent.
- *
- * Catatan: Toolnesia dibungkus iframe di dalam tab worker. Jika Toolnesia
- * memblokir framing (X-Frame-Options), tab worker akan menampilkan error.
- * Dalam kasus itu, worker akan melaporkan 'iframe_blocked' dan main akan
- * menandai domain sebagai 'unknown'.
- */
-function workerPageHTML(payload){
-  const p = JSON.stringify(payload);
-  return `<!DOCTYPE html><html><head><meta charset="utf-8">
-<title>Nawala Worker #${payload.id}</title>
-<style>
-  body{margin:0;font-family:system-ui,sans-serif;background:#0d1424;color:#e6edf7;padding:16px}
-  .head{display:flex;align-items:center;gap:10px;margin-bottom:12px}
-  .dot{width:10px;height:10px;border-radius:50%;background:#38bdf8}
-  .dot.done{background:#22c55e}.dot.err{background:#ef4444}
-  h1{font-size:1rem;margin:0}
-  .meta{font-size:.75rem;color:#7d8db0;margin-left:auto}
-  iframe{width:100%;height:calc(100vh - 70px);border:1px solid #1e2b47;border-radius:10px;background:#fff}
-  .overlay{position:fixed;inset:0;background:rgba(7,11,20,.92);display:none;
-           place-items:center;flex-direction:column;gap:12px;z-index:999}
-  .overlay.show{display:flex}
-  .spinner{width:36px;height:36px;border:3px solid #1e2b47;border-top-color:#38bdf8;
-           border-radius:50%;animation:spin 1s linear infinite}
-  @keyframes spin{to{transform:rotate(360deg)}}
-</style></head><body>
-<div class="head">
-  <div class="dot" id="dot"></div>
-  <h1>Nawala Worker #${payload.id}</h1>
-  <div class="meta">${payload.domains.length} domain</div>
-</div>
-<iframe id="frame" src="${payload.target}"></iframe>
-<div class="overlay" id="ov"><div class="spinner"></div><div id="ovtxt">Menunggu halaman target…</div></div>
-<script>
-/* ============================================================
-   WORKER SCRIPT
-   ============================================================ */
-const PAYLOAD = ${p};
-const frame = document.getElementById("frame");
-const dot = document.getElementById("dot");
-const ov = document.getElementById("ov");
-const ovtxt = document.getElementById("ovtxt");
-const sent = new Set();
-
-function sendToMain(msg){
-  msg.type = "nawala-result";
-  msg.workerId = PAYLOAD.id;
-  if(window.opener){
-    try{ window.opener.postMessage(msg, "*"); }catch(e){}
-  }
-  try{ window.parent.postMessage(msg, "*"); }catch(e){}
-}
-
-function finish(){
-  dot.className = "dot done";
-  sendToMain({kind:"done", workerId:PAYLOAD.id});
-}
-
-/* ---------- Fungsi scraping Toolnesia ---------- */
-function tryScrape(){
-  try{
-    const doc = frame.contentDocument;
-    if(!doc) return false;
-
-    // Cari textarea input domain
-    const ta = doc.querySelector("textarea");
-    if(!ta) return false;
-
-    // Fokus & isi
-    ta.focus();
-    ta.value = PAYLOAD.domains.join("\\n");
-    ta.dispatchEvent(new Event("input",{bubbles:true}));
-    ta.dispatchEvent(new Event("change",{bubbles:true}));
-
-    // Cari tombol cek (berbagai kemungkinan selector)
-    let btn = doc.querySelector('button[type="submit"]')
-           || [...doc.querySelectorAll("button")].find(b =>
-                /cek|check|proses|periksa/i.test(b.textContent||""))
-           || doc.querySelector("input[type=submit]");
-    if(!btn) return false;
-
-    btn.click();
-
-    // Tunggu hasil muncul, lalu parse tabel
-    let tries = 0;
-    const timer = setInterval(()=>{
-      tries++;
-      const d2 = frame.contentDocument;
-      if(!d2) return;
-
-      const rows = [...d2.querySelectorAll("table tbody tr")];
-      if(rows.length > 0){
-        let processed = 0;
-        rows.forEach(tr=>{
-          const cells = [...tr.querySelectorAll("td")];
-          if(cells.length < 2) return;
-          const domain = (cells[0].textContent||"").trim().toLowerCase();
-          if(!PAYLOAD.domains.includes(domain)) return;
-          if(sent.has(domain)) return;
-
-          const rowText = tr.textContent.toLowerCase();
-          let status = "unknown";
-          let detail = "";
-
-          // Heuristik deteksi status
-          if(/diblokir|blocked|internetpositif|internetsehatku|trustpositif.*terdaftar/i.test(rowText)){
-            status = "blocked";
-          } else if(/aman|tidak diblokir|not blocked|safe/i.test(rowText)){
-            status = "safe";
-          }
-          detail = rowText.replace(/\\s+/g," ").slice(0,140);
-
-          sent.add(domain);
-          processed++;
-          sendToMain({kind:"row", domain, status, detail});
-        });
-        if(processed > 0){
-          dot.className = "dot done";
-        }
-      }
-
-      // Jika semua domain sudah terkirim, selesai
-      if(sent.size >= PAYLOAD.domains.length){
-        clearInterval(timer);
-        finish();
-      }
-      // Timeout 90 detik
-      if(tries > 180){
-        clearInterval(timer);
-        // tandai sisanya unknown
-        PAYLOAD.domains.forEach(d=>{
-          if(!sent.has(d)){
-            sent.add(d);
-            sendToMain({kind:"row", domain:d, status:"unknown", detail:"timeout scraping"});
-          }
-        });
-        finish();
-      }
-    }, 500);
-    return true;
-  }catch(e){
-    return false;
-  }
-}
-
-/* ---------- Loop utama worker ---------- */
-let attempts = 0;
-const waitLoad = setInterval(()=>{
-  attempts++;
-  ov.classList.add("show");
-  ovtxt.textContent = "Menunggu halaman target… (percobaan " + attempts + ")";
-
-  let sameOrigin = false;
-  try{
-    sameOrigin = !!frame.contentDocument;
-  }catch(e){ sameOrigin = false; }
-
-  if(sameOrigin){
-    ov.classList.remove("show");
-    clearInterval(waitLoad);
-    // beri waktu render
-    setTimeout(()=>{
-      const ok = tryScrape();
-      if(!ok){
-        // gagal isi -> laporkan unknown semua
-        PAYLOAD.domains.forEach(d=>{
-          if(!sent.has(d)){
-            sent.add(d);
-            sendToMain({kind:"row", domain:d, status:"unknown",
-                        detail:"gagal mengisi form target"});
-          }
-        });
-        finish();
-      }
-    }, 1500);
-  }
-
-  if(attempts > 30){
-    clearInterval(waitLoad);
-    ov.classList.remove("show");
-    dot.className = "dot err";
-    // iframe diblokir (X-Frame-Options / CORS)
-    PAYLOAD.domains.forEach(d=>{
-      if(!sent.has(d)){
-        sent.add(d);
-        sendToMain({kind:"row", domain:d, status:"unknown",
-                    detail:"iframe diblokir / timeout memuat target"});
-      }
-    });
-    finish();
-  }
-}, 1000);
-
-/* Fallback: jika iframe load event terpicu cepat */
-frame.addEventListener("load", ()=>{
-  try{
-    if(frame.contentDocument && frame.contentDocument.querySelector("textarea")){
-      ov.classList.remove("show");
-      clearInterval(waitLoad);
-      setTimeout(()=>{
-        const ok = tryScrape();
-        if(!ok){
-          PAYLOAD.domains.forEach(d=>{
-            if(!sent.has(d)){
-              sent.add(d);
-              sendToMain({kind:"row", domain:d, status:"unknown",
-                          detail:"gagal mengisi form target"});
-            }
-          });
-          finish();
-        }
-      }, 1200);
-    }
-  }catch(e){}
-});
-<\/script></body></html>`;
+  state.done++;
+  if(status === "blocked") state.blocked++;
+  else if(status === "safe") state.safe++;
+  else state.errors++;
+  saveResults();
+  updateStats();
+  renderResults();
 }
 
 /* ============================================================
-   ORCHESTRATOR: membagi domain ke worker, jalankan paralel
+   JALANKAN CEK (loop batch)
    ============================================================ */
-function runCheck(){
+async function runCheck(){
   if(state.running) return;
-  if(state.domains.length === 0){ log("Tidak ada domain untuk dicek.", "#f59e0b"); return; }
+  if(state.domains.length === 0){ log("Tidak ada domain.", "#f59e0b"); return; }
 
   state.running = true;
   state.stopFlag = false;
   state.done = 0; state.blocked = 0; state.safe = 0; state.errors = 0;
   state.results = {};
   saveResults();
-  state.workers = [];
 
   $("startBtn").disabled = true;
   $("stopBtn").disabled = false;
 
-  const perTab   = Math.max(1, Math.min(25, parseInt($("perTab").value)||25));
-  const parallel = Math.max(1, Math.min(8,  parseInt($("parallel").value)||4));
+  const resolver = $("resolver").value;
+  const batchSize = Math.max(1, Math.min(200, parseInt($("batch").value)||50));
 
-  // Bagi domain jadi chunk perTab
   const chunks = [];
-  for(let i=0;i<state.domains.length;i+=perTab){
-    chunks.push(state.domains.slice(i, i+perTab));
+  for(let i=0;i<state.domains.length;i+=batchSize){
+    chunks.push(state.domains.slice(i, i+batchSize));
   }
 
-  // Buat worker objects
-  chunks.forEach((chunk, i)=>{
-    state.workers.push({
-      id: i+1,
-      domains: chunk,
-      status: "pending",
-      win: null,
-      iframe: null
-    });
-  });
+  log(`Memulai: ${state.domains.length} domain → ${chunks.length} batch (${batchSize}/batch) via ${resolver}`, "#38bdf8");
 
-  log(`Memulai: ${state.domains.length} domain → ${chunks.length} tab (maks ${parallel} paralel)`, "#38bdf8");
-  renderTabs();
-
-  // Jalankan worker dalam gelombang (paralel)
-  runWave(0, parallel);
-}
-
-function runWave(startIdx, parallel){
-  if(state.stopFlag) { finishRun(); return; }
-
-  const batch = state.workers.slice(startIdx, startIdx + parallel);
-  if(batch.length === 0){
-    finishRun();
-    return;
-  }
-
-  let opened = 0;
-  batch.forEach(w=>{
-    const ok = openWorkerTab(w);
-    if(!ok){
-      // gagal buka -> tandai unknown
-      w.status = "done";
-      w.domains.forEach(d=>{
-        recordResult(d, "unknown", "gagal membuka tab worker");
-      });
-    }
-    opened++;
-  });
-
-  renderTabs();
-
-  // Setelah semua batch ini selesai (dipantau via messages), jalankan gelombang berikutnya
-  const nextStart = startIdx + parallel;
-  if(nextStart >= state.workers.length){
-    // tunggu semua worker selesai via finishRun yang dipicu message
-  } else {
-    // cek periodik apakah batch ini selesai
-    const waitDone = setInterval(()=>{
-      const allDone = batch.every(w => w.status === "done" || w.status === "pending" && false);
-      if(allDone || state.stopFlag){
-        clearInterval(waitDone);
-        if(!state.stopFlag) runWave(nextStart, parallel);
-        else finishRun();
+  for(const chunk of chunks){
+    if(state.stopFlag) break;
+    try{
+      const data = await checkBatch(chunk, resolver);
+      const results = data.results || {};
+      for(const d of chunk){
+        const r = results[d];
+        if(r) recordResult(d, r.status, r.detail);
+        else recordResult(d, "unknown", "tidak ada respons");
       }
-    }, 500);
-  }
-}
-
-/* ============================================================
-   HANDLER PESAN DARI WORKER
-   ============================================================ */
-window.addEventListener("message", (ev)=>{
-  const msg = ev.data;
-  if(!msg || msg.type !== "nawala-result") return;
-
-  if(msg.kind === "row"){
-    recordResult(msg.domain, msg.status, msg.detail);
-  } else if(msg.kind === "done"){
-    const w = state.workers.find(x => x.id === msg.workerId);
-    if(w) w.status = "done";
-    renderTabs();
-    // cek apakah semua selesai
-    if(state.workers.length > 0 && state.workers.every(x => x.status === "done")){
-      finishRun();
+      log(`Batch selesai: ${chunk.length} domain`, "#22c55e");
+    }catch(e){
+      log(`Batch gagal: ${e.message}`, "#ef4444");
+      for(const d of chunk) recordResult(d, "error", e.message);
     }
   }
-});
 
-function recordResult(domain, status, detail){
-  if(state.results[domain]){
-    // sudah ada, skip
-    return;
-  }
-  state.results[domain] = {
-    status,
-    detail: (detail||"").slice(0,200),
-    time: new Date().toLocaleTimeString()
-  };
-
-  state.done++;
-  if(status === "blocked") state.blocked++;
-  else if(status === "safe") state.safe++;
-  else state.errors++;
-
-  saveResults();
-  updateStats();
-  renderResults();
-}
-
-function finishRun(){
-  if(!state.running) return;
   state.running = false;
   $("startBtn").disabled = false;
   $("stopBtn").disabled = true;
-  log(`✅ Selesai. Total ${state.done} domain diproses.`, "#22c55e");
-
-  // tutup tab worker yang masih terbuka
-  state.workers.forEach(w=>{
-    if(w.win && !w.win.closed){
-      try{ setTimeout(()=>w.win.close(), 3000); }catch(e){}
-    }
-    if(w.iframe){ try{ w.iframe.remove(); }catch(e){} }
-  });
+  log(`✅ Selesai. ${state.done} domain diproses.`, "#22c55e");
 }
 
 /* ============================================================
    TOMBOL
    ============================================================ */
 $("startBtn").addEventListener("click", ()=>{
-  const text = $("domains").value;
-  const parsed = parseDomains(text);
-  if(parsed.length === 0){
-    log("Tidak ada domain valid.", "#f59e0b");
-    return;
-  }
+  const parsed = parseDomains($("domains").value);
+  if(parsed.length === 0){ log("Tidak ada domain valid.", "#f59e0b"); return; }
   state.domains = parsed;
   saveDomains();
   updateStats();
@@ -806,26 +388,19 @@ $("startBtn").addEventListener("click", ()=>{
 
 $("stopBtn").addEventListener("click", ()=>{
   state.stopFlag = true;
-  log("⏹️ Stop diminta. Menutup worker…", "#f59e0b");
-  state.workers.forEach(w=>{
-    if(w.win && !w.win.closed){ try{ w.win.close(); }catch(e){} }
-    if(w.iframe){ try{ w.iframe.remove(); }catch(e){} }
-  });
-  finishRun();
+  log("⏹️ Stop diminta.", "#f59e0b");
 });
 
 $("clearAllBtn").addEventListener("click", ()=>{
-  if(!confirm("Hapus SEMUA daftar domain dan hasil? Tindakan ini tidak bisa dibatalkan.")) return;
+  if(!confirm("Hapus SEMUA daftar domain dan hasil?")) return;
   state.domains = [];
   state.results = {};
   state.done = 0; state.blocked = 0; state.safe = 0; state.errors = 0;
-  state.workers = [];
   $("domains").value = "";
   localStorage.removeItem(STORAGE_KEY);
   localStorage.removeItem(RESULT_KEY);
   updateStats();
   renderResults();
-  renderTabs();
   $("progressBar").style.width = "0%";
   log("🗑️ Semua daftar & hasil dihapus.", "#ef4444");
 });
@@ -835,15 +410,11 @@ $("csvBtn").addEventListener("click", ()=>{
   Object.entries(state.results).forEach(([d,r])=>{
     rows.push([d, r.status||"", (r.detail||"").replace(/"/g,'""'), r.time||""]);
   });
-  const csv = rows.map(r => r.map(c => `"${c}"`).join(",")).join("\n");
-  downloadFile(csv, "nawala-results.csv", "text/csv");
+  downloadFile(rows.map(r=>r.map(c=>`"${c}"`).join(",")).join("\n"), "nawala-results.csv", "text/csv");
 });
-
 $("jsonBtn").addEventListener("click", ()=>{
-  const json = JSON.stringify(state.results, null, 2);
-  downloadFile(json, "nawala-results.json", "application/json");
+  downloadFile(JSON.stringify(state.results, null, 2), "nawala-results.json", "application/json");
 });
-
 function downloadFile(content, name, mime){
   const blob = new Blob([content], {type:mime});
   const a = document.createElement("a");
@@ -854,14 +425,13 @@ function downloadFile(content, name, mime){
 }
 
 /* ============================================================
-   AUTO-CHECK TIAP 10 MENIT
+   AUTO-CHECK 10 MENIT
    ============================================================ */
 function setAuto(on){
   state.autoOn = on;
   $("autoToggle").classList.toggle("on", on);
   if(state.autoTimer){ clearInterval(state.autoTimer); state.autoTimer = null; }
   state.nextAuto = null;
-
   if(on){
     const ms = AUTO_MINUTES * 60 * 1000;
     state.nextAuto = Date.now() + ms;
@@ -869,37 +439,27 @@ function setAuto(on){
       state.nextAuto = Date.now() + ms;
       tickAutoInfo();
       if(!state.running && state.domains.length > 0){
-        log("⏱️ Auto-check 10 menit: memulai ulang pengecekan…", "#818cf8");
+        log("⏱️ Auto-check 10 menit: mulai ulang…", "#818cf8");
         runCheck();
-      } else if(state.running){
-        log("⏱️ Auto-check: dilewati (masih ada pengecekan berjalan).", "#f59e0b");
-      } else {
-        log("⏱️ Auto-check: dilewati (daftar domain kosong).", "#f59e0b");
       }
     }, ms);
-    log(`⏱️ Auto-check aktif: setiap ${AUTO_MINUTES} menit.`, "#22c55e");
+    log(`⏱️ Auto-check aktif tiap ${AUTO_MINUTES} menit.`, "#22c55e");
   } else {
     log("⏱️ Auto-check dimatikan.", "#f59e0b");
   }
   tickAutoInfo();
 }
-
 function tickAutoInfo(){
   const el = $("autoInfo");
   if(!state.autoOn || !state.nextAuto){
-    el.innerHTML = "Auto-check: <b>nonaktif</b> · next: —";
-    return;
+    el.innerHTML = "Auto-check: <b>nonaktif</b> · next: —"; return;
   }
   const left = Math.max(0, state.nextAuto - Date.now());
-  const m = Math.floor(left/60000);
-  const s = Math.floor((left%60000)/1000);
+  const m = Math.floor(left/60000), s = Math.floor((left%60000)/1000);
   el.innerHTML = `Auto-check: <b>aktif</b> · next dalam <b>${m}m ${String(s).padStart(2,'0')}s</b>`;
 }
 setInterval(tickAutoInfo, 1000);
-
-$("autoToggle").addEventListener("click", ()=>{
-  setAuto(!state.autoOn);
-});
+$("autoToggle").addEventListener("click", ()=> setAuto(!state.autoOn));
 
 /* ============================================================
    INIT
@@ -907,10 +467,7 @@ $("autoToggle").addEventListener("click", ()=>{
 (function init(){
   loadDomains();
   loadResults();
-  if(state.domains.length > 0){
-    $("domains").value = state.domains.join("\n");
-  }
-  // hitung ulang statistik dari results
+  if(state.domains.length > 0) $("domains").value = state.domains.join("\n");
   const r = Object.values(state.results);
   state.done = r.length;
   state.blocked = r.filter(x=>x.status==="blocked").length;
