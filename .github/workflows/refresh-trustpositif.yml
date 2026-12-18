@@ -1,4 +1,4 @@
-name: Refresh Trust Positif to Cloudinary
+name: Refresh Trust Positif (GitHub raw)
 
 on:
   schedule:
@@ -8,7 +8,11 @@ on:
 jobs:
   refresh:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
+      - uses: actions/checkout@v4
+
       - name: Install 7z + curl
         run: sudo apt-get update && sudo apt-get install -y p7zip-full curl
 
@@ -42,59 +46,18 @@ jobs:
 
       - name: Pecah + gzip tiap part (8 MB)
         run: |
+          rm -rf parts
           mkdir -p parts
           split -b 8M -d --additional-suffix=.txt trustpositif.txt parts/trustpositif-part
           for f in parts/trustpositif-part*.txt; do
             gzip -9 "$f"
           done
           ls -la parts/
-          echo "Total parts:"
-          ls parts/ | wc -l
 
-      - name: Hapus part lama di Cloudinary
-        env:
-          CLOUD_NAME: ${{ secrets.CLOUDINARY_CLOUD_NAME }}
-          API_KEY: ${{ secrets.CLOUDINARY_API_KEY }}
-          API_SECRET: ${{ secrets.CLOUDINARY_API_SECRET }}
+      - name: Commit & push part ke repo
         run: |
-          for i in $(seq 0 99); do
-            num=$(printf "%02d" $i)
-            for suffix in "" "-gz" "-gz.gz"; do
-              public_id="trustpositif-part${num}${suffix}"
-              TIMESTAMP=$(date +%s)
-              SIG=$(printf "public_id=%s&timestamp=%s%s" "$public_id" "$TIMESTAMP" "$API_SECRET" | sha1sum | cut -d' ' -f1)
-              # hapus dari raw & image
-              for rt in raw image; do
-                curl -sS -X POST "https://api.cloudinary.com/v1_1/${CLOUD_NAME}/${rt}/destroy" \
-                  -F "public_id=${public_id}" \
-                  -F "timestamp=${TIMESTAMP}" \
-                  -F "api_key=${API_KEY}" \
-                  -F "signature=${SIG}" \
-                  > /dev/null 2>&1 || true
-              done
-            done
-          done
-          echo "Hapus part lama selesai."
-
-      - name: Upload semua part ke Cloudinary (image)
-        env:
-          CLOUD_NAME: ${{ secrets.CLOUDINARY_CLOUD_NAME }}
-          API_KEY: ${{ secrets.CLOUDINARY_API_KEY }}
-          API_SECRET: ${{ secrets.CLOUDINARY_API_SECRET }}
-        run: |
-          for f in parts/trustpositif-part*.txt.gz; do
-            fname=$(basename "$f")
-            public_id="${fname%.txt.gz}-gz"
-            echo "=== Upload $fname → public_id=$public_id ==="
-            TIMESTAMP=$(date +%s)
-            SIG=$(printf "public_id=%s&timestamp=%s%s" "$public_id" "$TIMESTAMP" "$API_SECRET" | sha1sum | cut -d' ' -f1)
-            curl -sS -X POST "https://api.cloudinary.com/v1_1/${CLOUD_NAME}/image/upload" \
-              -F "file=@${f}" \
-              -F "public_id=${public_id}" \
-              -F "timestamp=${TIMESTAMP}" \
-              -F "api_key=${API_KEY}" \
-              -F "signature=${SIG}" \
-              | tee -a upload_result.log
-            echo ""
-          done
-          echo "=== Upload selesai ==="
+          git config user.name "github-actions"
+          git config user.email "actions@github.com"
+          git add parts/
+          git commit -m "Update TrustPositif parts (auto)" || true
+          git push
