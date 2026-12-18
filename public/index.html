@@ -160,8 +160,6 @@
           <th style="width:44px">#</th>
           <th>Domain</th>
           <th style="width:120px">Status</th>
-          <th style="width:90px">TrustPositif</th>
-          <th style="width:80px">DNS</th>
           <th>Detail</th>
           <th style="width:110px">Waktu</th>
         </tr></thead>
@@ -259,7 +257,8 @@ function updateStats(){
 }
 
 /* ============================================================
-   RENDER TABEL — 4 KOMBINASI STATUS
+   RENDER TABEL — TrustPositif & DNS disembunyikan
+   (tetap tersimpan di state.results untuk CSV)
    ============================================================ */
 function renderResults(){
   const tbody = $("tbody");
@@ -284,19 +283,11 @@ function renderResults(){
     else pill = `<span class="pill p-muted">❔ Unknown</span>`;
 
     const rawDetail = (r.detail || "").replace(/"/g, '&quot;');
-    const tpCell = r.listed
-      ? `<span style="color:var(--bad);font-weight:700">Ya</span>`
-      : `<span style="color:var(--muted)">Tidak</span>`;
-    const dnsCell = r.dns
-      ? `<span style="color:var(--bad);font-weight:700">Ya</span>`
-      : `<span style="color:var(--muted)">Tidak</span>`;
 
     tr.innerHTML = `
       <td class="mono" style="color:var(--muted)">${i+1}</td>
       <td class="mono">${domain}</td>
       <td>${pill}</td>
-      <td>${tpCell}</td>
-      <td>${dnsCell}</td>
       <td title="${rawDetail}"
           style="font-size:.76rem;color:var(--ok);font-weight:700;letter-spacing:.02em">
         DONE CEK
