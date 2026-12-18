@@ -1,0 +1,416 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cek Nawala Realtime — Netlify</title>
+<style>
+  :root{
+    --bg:#070b14; --bg2:#0d1424; --panel:#111a2e; --panel2:#16213a;
+    --text:#e6edf7; --muted:#7d8db0; --border:#1e2b47;
+    --accent:#38bdf8; --accent2:#818cf8; --ok:#22c55e; --warn:#f59e0b;
+    --bad:#ef4444; --glow:0 0 24px rgba(56,189,248,.25);
+  }
+  *{box-sizing:border-box}
+  body{
+    font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+    background:
+      radial-gradient(1200px 600px at 10% -10%, rgba(56,189,248,.10), transparent 60%),
+      radial-gradient(1000px 500px at 110% 10%, rgba(129,140,248,.10), transparent 60%),
+      var(--bg);
+    color:var(--text); min-height:100vh; padding:24px; margin:0;
+  }
+  .wrap{max-width:1180px;margin:0 auto}
+  header{display:flex;align-items:center;gap:14px;margin-bottom:22px}
+  .logo{width:46px;height:46px;border-radius:13px;display:grid;place-items:center;
+        background:linear-gradient(135deg,var(--accent),var(--accent2));
+        box-shadow:var(--glow);font-size:24px}
+  h1{font-size:1.35rem;margin:0;letter-spacing:-.02em}
+  .sub{color:var(--muted);font-size:.82rem;margin-top:2px}
+  .panel{background:linear-gradient(180deg,var(--panel),var(--bg2));
+         border:1px solid var(--border);border-radius:16px;padding:18px;
+         margin-bottom:16px;box-shadow:0 10px 30px rgba(0,0,0,.35)}
+  .panel h2{font-size:.78rem;text-transform:uppercase;letter-spacing:.09em;
+            color:var(--muted);margin:0 0 12px;font-weight:700}
+  textarea{width:100%;min-height:150px;background:var(--panel2);color:var(--text);
+           border:1px solid var(--border);border-radius:11px;padding:12px;
+           font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.84rem;
+           resize:vertical;outline:none;transition:.2s}
+  textarea:focus{border-color:var(--accent);box-shadow:0 0 0 3px rgba(56,189,248,.12)}
+  label{display:block;font-size:.74rem;color:var(--muted);margin:10px 0 5px;
+        text-transform:uppercase;letter-spacing:.05em;font-weight:600}
+  input[type=number]{background:var(--panel2);color:var(--text);border:1px solid var(--border);
+    border-radius:9px;padding:9px 11px;font-size:.84rem;width:100%;outline:none}
+  .row{display:flex;gap:12px;flex-wrap:wrap}
+  .row > div{flex:1;min-width:150px}
+  button{background:linear-gradient(135deg,var(--accent),var(--accent2));
+         color:#04121f;border:none;border-radius:10px;padding:11px 18px;
+         font-weight:700;cursor:pointer;font-size:.85rem;transition:.18s;
+         box-shadow:0 4px 14px rgba(56,189,248,.25)}
+  button:hover{transform:translateY(-1px);box-shadow:0 6px 20px rgba(56,189,248,.35)}
+  button:disabled{opacity:.4;cursor:not-allowed;transform:none;box-shadow:none}
+  button.ghost{background:transparent;border:1px solid var(--border);color:var(--text);box-shadow:none}
+  button.ghost:hover{border-color:var(--accent);color:var(--accent)}
+  button.danger{background:linear-gradient(135deg,#ef4444,#f97316);color:#fff}
+  .flexbtns{display:flex;gap:9px;flex-wrap:wrap;margin-top:14px}
+  .bar{height:9px;background:var(--panel2);border-radius:99px;overflow:hidden;margin:6px 0 14px}
+  .bar > i{display:block;height:100%;width:0;border-radius:99px;
+           background:linear-gradient(90deg,var(--accent),var(--accent2));
+           transition:width .3s;box-shadow:0 0 12px rgba(56,189,248,.6)}
+  .stats{display:flex;gap:18px;flex-wrap:wrap;font-size:.8rem;color:var(--muted)}
+  .stats b{color:var(--text);font-variant-numeric:tabular-nums}
+  .tblwrap{max-height:520px;overflow:auto;border:1px solid var(--border);border-radius:12px}
+  table{width:100%;border-collapse:collapse;font-size:.81rem}
+  th,td{padding:9px 12px;border-bottom:1px solid var(--border);text-align:left;vertical-align:top}
+  th{position:sticky;top:0;background:var(--panel);color:var(--muted);
+     font-weight:700;font-size:.7rem;text-transform:uppercase;letter-spacing:.06em;z-index:1}
+  tbody tr:hover{background:rgba(56,189,248,.05)}
+  .pill{display:inline-block;padding:3px 9px;border-radius:99px;font-size:.68rem;
+        font-weight:700;white-space:nowrap}
+  .p-ok{background:rgba(34,197,94,.15);color:var(--ok)}
+  .p-bad{background:rgba(239,68,68,.15);color:var(--bad)}
+  .p-warn{background:rgba(245,158,11,.15);color:var(--warn)}
+  .p-muted{background:rgba(125,141,176,.15);color:var(--muted)}
+  .mono{font-family:ui-monospace,Menlo,Consolas,monospace}
+  .log{background:#050a13;border:1px solid var(--border);border-radius:10px;
+       padding:10px 12px;font-family:ui-monospace,monospace;font-size:.72rem;
+       max-height:130px;overflow:auto;color:var(--muted);line-height:1.6}
+  .log b{color:var(--accent)}
+  .hint{font-size:.74rem;color:var(--muted);margin-top:8px;line-height:1.6}
+  .warnbox{background:rgba(245,158,11,.07);border:1px solid rgba(245,158,11,.3);
+           border-radius:10px;padding:10px 12px;font-size:.76rem;color:#fcd34d;margin-top:10px}
+  .switch{display:flex;align-items:center;gap:10px;font-size:.82rem;color:var(--muted)}
+  .toggle{position:relative;width:44px;height:24px;background:var(--panel2);
+          border-radius:99px;border:1px solid var(--border);cursor:pointer;transition:.2s}
+  .toggle::after{content:"";position:absolute;top:2px;left:2px;width:18px;height:18px;
+                 border-radius:50%;background:var(--muted);transition:.2s}
+  .toggle.on{background:rgba(34,197,94,.2);border-color:var(--ok)}
+  .toggle.on::after{left:22px;background:var(--ok)}
+  @media(max-width:640px){body{padding:14px}h1{font-size:1.1rem}}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header>
+    <div class="logo">🛡️</div>
+    <div>
+      <h1>Cek Nawala Realtime</h1>
+      <div class="sub">Netlify Function + DoH · tanpa tab · ribuan domain</div>
+    </div>
+  </header>
+
+  <div class="panel">
+    <h2>📋 Daftar Domain</h2>
+    <textarea id="domains" placeholder="Satu domain per baris, atau pisahkan koma/spasi:
+google.com
+judionline.com
+situsdewasa.net"></textarea>
+    <div class="hint">URL lengkap otomatis dinormalisasi · duplikat dihapus · <b id="countInfo">0 domain</b></div>
+
+    <div class="row" style="margin-top:14px">
+      <div>
+        <label>Batch per request</label>
+        <input type="number" id="batch" value="50" min="1" max="100">
+      </div>
+    </div>
+
+    <div class="flexbtns">
+      <button id="startBtn">▶️ Mulai Cek</button>
+      <button id="stopBtn" class="danger" disabled>⏹️ Stop</button>
+      <button id="csvBtn" class="ghost">⬇️ Ekspor CSV</button>
+      <button id="jsonBtn" class="ghost">⬇️ Ekspor JSON</button>
+      <button id="clearAllBtn" class="danger">🗑️ Hapus Semua</button>
+    </div>
+
+    <div class="warnbox">
+      ⚠️ DoH hanya bisa mengakses resolver publik (Google/Cloudflare). DNS IndiHome
+      (118.98.44.10) tidak menyediakan DoH, jadi deteksi blokir memakai
+      <b>IP khas halaman blokir Indonesia</b> + <b>CNAME internetpositif</b> + <b>EDE trustpositif</b>.
+      Hasilnya real-time, tanpa tab, tanpa popup.
+    </div>
+  </div>
+
+  <div class="panel">
+    <h2>⏱️ Auto-check tiap 10 menit</h2>
+    <div class="switch">
+      <div class="toggle" id="autoToggle"></div>
+      <span>Jalankan ulang otomatis dari daftar tersimpan</span>
+    </div>
+    <div class="hint" id="autoInfo">Auto-check: <b>nonaktif</b></div>
+  </div>
+
+  <div class="panel">
+    <h2>📊 Progress</h2>
+    <div class="bar"><i id="progressBar"></i></div>
+    <div class="stats">
+      <span>Total: <b id="sTotal">0</b></span>
+      <span>Selesai: <b id="sDone">0</b></span>
+      <span>Diblokir: <b id="sBlocked">0</b></span>
+      <span>Aman: <b id="sSafe">0</b></span>
+      <span>Error: <b id="sErr">0</b></span>
+      <span>Progress: <b id="sPct">0%</b></span>
+    </div>
+    <div class="log" id="logBox" style="margin-top:12px">Siap.</div>
+  </div>
+
+  <div class="panel">
+    <h2>📑 Hasil</h2>
+    <div class="tblwrap">
+      <table>
+        <thead><tr>
+          <th style="width:44px">#</th><th>Domain</th><th style="width:120px">Status</th>
+          <th>Detail</th><th style="width:110px">Waktu</th>
+        </tr></thead>
+        <tbody id="tbody"></tbody>
+      </table>
+    </div>
+  </div>
+
+</div>
+
+<script>
+const STORAGE_KEY = "nawala_domains_netlify";
+const RESULT_KEY  = "nawala_results_netlify";
+const AUTO_MINUTES = 10;
+const API_URL = "/api/check-nawala";
+
+const state = {
+  domains: [],
+  results: {},
+  running: false,
+  stopFlag: false,
+  autoOn: false,
+  autoTimer: null,
+  nextAuto: null,
+  done: 0, blocked: 0, safe: 0, errors: 0
+};
+
+const $ = id => document.getElementById(id);
+const logBox = $("logBox");
+
+function log(msg, color){
+  const t = new Date().toLocaleTimeString();
+  const div = document.createElement("div");
+  div.style.color = color || "#7d8db0";
+  div.innerHTML = `[${t}] ${msg}`;
+  logBox.appendChild(div);
+  logBox.scrollTop = logBox.scrollHeight;
+  if(logBox.children.length > 200) logBox.removeChild(logBox.firstChild);
+}
+
+function normalizeDomain(line){
+  let s = (line||"").trim();
+  if(!s || s.startsWith("#")) return null;
+  if(/^https?:\/\//i.test(s)){ try{ s = new URL(s).hostname; }catch(e){} }
+  s = s.split("/")[0].split("?")[0].split("#")[0].split(":")[0].toLowerCase().replace(/\.+$/,"");
+  if(!/^[a-z0-9.-]+\.[a-z]{2,}$/.test(s)) return null;
+  return s;
+}
+function parseDomains(text){
+  const set = new Set();
+  for(const p of text.split(/[\s,;]+/)){
+    const d = normalizeDomain(p);
+    if(d) set.add(d);
+  }
+  return [...set];
+}
+function saveDomains(){ localStorage.setItem(STORAGE_KEY, JSON.stringify(state.domains)); }
+function loadDomains(){
+  try{ const r = localStorage.getItem(STORAGE_KEY); if(r) state.domains = JSON.parse(r); }catch(e){}
+}
+function saveResults(){ try{ localStorage.setItem(RESULT_KEY, JSON.stringify(state.results)); }catch(e){} }
+function loadResults(){
+  try{ const r = localStorage.getItem(RESULT_KEY); if(r) state.results = JSON.parse(r); }catch(e){}
+}
+
+function updateStats(){
+  const total = state.domains.length;
+  $("sTotal").textContent = total;
+  $("sDone").textContent  = state.done;
+  $("sBlocked").textContent = state.blocked;
+  $("sSafe").textContent  = state.safe;
+  $("sErr").textContent   = state.errors;
+  const pct = total ? Math.round(state.done / total * 100) : 0;
+  $("sPct").textContent = pct + "%";
+  $("progressBar").style.width = pct + "%";
+  $("countInfo").textContent = total + " domain unik";
+}
+
+function renderResults(){
+  const tbody = $("tbody");
+  tbody.innerHTML = "";
+  const entries = Object.entries(state.results);
+  const rank = s => s==="blocked"?0 : s==="safe"?1 : 2;
+  entries.sort((a,b)=> rank(a[1].status) - rank(b[1].status));
+  entries.forEach(([domain, r], i)=>{
+    const tr = document.createElement("tr");
+    let pill = `<span class="pill p-muted">? ${r.status||""}</span>`;
+    if(r.status === "blocked") pill = `<span class="pill p-bad">⛔ Diblokir</span>`;
+    else if(r.status === "safe") pill = `<span class="pill p-ok">✅ Aman</span>`;
+    else if(r.status === "error") pill = `<span class="pill p-warn">⚠️ Error</span>`;
+    tr.innerHTML = `
+      <td class="mono" style="color:var(--muted)">${i+1}</td>
+      <td class="mono">${domain}</td>
+      <td>${pill}</td>
+      <td style="font-size:.76rem;color:var(--muted)">${r.detail||""}</td>
+      <td class="mono" style="font-size:.72rem;color:var(--muted)">${r.time||""}</td>`;
+    tbody.appendChild(tr);
+  });
+}
+
+function recordResult(domain, status, detail){
+  if(state.results[domain]) return;
+  state.results[domain] = {
+    status, detail: (detail||"").slice(0,200), time: new Date().toLocaleTimeString()
+  };
+  state.done++;
+  if(status === "blocked") state.blocked++;
+  else if(status === "safe") state.safe++;
+  else state.errors++;
+  saveResults();
+  updateStats();
+  renderResults();
+}
+
+async function checkBatch(domains){
+  const res = await fetch(API_URL, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ domains })
+  });
+  if(!res.ok) throw new Error("HTTP " + res.status);
+  return await res.json();
+}
+
+async function runCheck(){
+  if(state.running) return;
+  if(state.domains.length === 0){ log("Tidak ada domain.", "#f59e0b"); return; }
+
+  state.running = true;
+  state.stopFlag = false;
+  state.done = 0; state.blocked = 0; state.safe = 0; state.errors = 0;
+  state.results = {};
+  saveResults();
+
+  $("startBtn").disabled = true;
+  $("stopBtn").disabled = false;
+
+  const batchSize = Math.max(1, Math.min(100, parseInt($("batch").value)||50));
+  const chunks = [];
+  for(let i=0;i<state.domains.length;i+=batchSize){
+    chunks.push(state.domains.slice(i, i+batchSize));
+  }
+
+  log(`Memulai: ${state.domains.length} domain → ${chunks.length} batch (${batchSize}/batch)`, "#38bdf8");
+
+  for(const chunk of chunks){
+    if(state.stopFlag) break;
+    try{
+      const data = await checkBatch(chunk);
+      const results = data.results || {};
+      for(const d of chunk){
+        const r = results[d];
+        if(r) recordResult(d, r.status, r.detail);
+        else recordResult(d, "unknown", "tidak ada respons");
+      }
+      log(`Batch selesai: ${chunk.length} domain`, "#22c55e");
+    }catch(e){
+      log(`Batch gagal: ${e.message}`, "#ef4444");
+      for(const d of chunk) recordResult(d, "error", e.message);
+    }
+  }
+
+  state.running = false;
+  $("startBtn").disabled = false;
+  $("stopBtn").disabled = true;
+  log(`✅ Selesai. ${state.done} domain diproses.`, "#22c55e");
+}
+
+$("startBtn").addEventListener("click", ()=>{
+  const parsed = parseDomains($("domains").value);
+  if(parsed.length === 0){ log("Tidak ada domain valid.", "#f59e0b"); return; }
+  state.domains = parsed;
+  saveDomains();
+  updateStats();
+  runCheck();
+});
+
+$("stopBtn").addEventListener("click", ()=>{ state.stopFlag = true; log("⏹️ Stop diminta.", "#f59e0b"); });
+
+$("clearAllBtn").addEventListener("click", ()=>{
+  if(!confirm("Hapus SEMUA daftar domain dan hasil?")) return;
+  state.domains = []; state.results = {};
+  state.done = 0; state.blocked = 0; state.safe = 0; state.errors = 0;
+  $("domains").value = "";
+  localStorage.removeItem(STORAGE_KEY);
+  localStorage.removeItem(RESULT_KEY);
+  updateStats(); renderResults();
+  $("progressBar").style.width = "0%";
+  log("🗑️ Semua daftar & hasil dihapus.", "#ef4444");
+});
+
+$("csvBtn").addEventListener("click", ()=>{
+  const rows = [["domain","status","detail","time"]];
+  Object.entries(state.results).forEach(([d,r])=>{
+    rows.push([d, r.status||"", (r.detail||"").replace(/"/g,'""'), r.time||""]);
+  });
+  downloadFile(rows.map(r=>r.map(c=>`"${c}"`).join(",")).join("\n"), "nawala-results.csv", "text/csv");
+});
+$("jsonBtn").addEventListener("click", ()=>{
+  downloadFile(JSON.stringify(state.results, null, 2), "nawala-results.json", "application/json");
+});
+function downloadFile(content, name, mime){
+  const blob = new Blob([content], {type:mime});
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = name; a.click();
+  setTimeout(()=>URL.revokeObjectURL(a.href), 1000);
+}
+
+function setAuto(on){
+  state.autoOn = on;
+  $("autoToggle").classList.toggle("on", on);
+  if(state.autoTimer){ clearInterval(state.autoTimer); state.autoTimer = null; }
+  state.nextAuto = null;
+  if(on){
+    const ms = AUTO_MINUTES * 60 * 1000;
+    state.nextAuto = Date.now() + ms;
+    state.autoTimer = setInterval(()=>{
+      state.nextAuto = Date.now() + ms;
+      tickAutoInfo();
+      if(!state.running && state.domains.length > 0){
+        log("⏱️ Auto-check 10 menit: mulai ulang…", "#818cf8");
+        runCheck();
+      }
+    }, ms);
+    log(`⏱️ Auto-check aktif tiap ${AUTO_MINUTES} menit.`, "#22c55e");
+  } else {
+    log("⏱️ Auto-check dimatikan.", "#f59e0b");
+  }
+  tickAutoInfo();
+}
+function tickAutoInfo(){
+  const el = $("autoInfo");
+  if(!state.autoOn || !state.nextAuto){ el.innerHTML = "Auto-check: <b>nonaktif</b>"; return; }
+  const left = Math.max(0, state.nextAuto - Date.now());
+  const m = Math.floor(left/60000), s = Math.floor((left%60000)/1000);
+  el.innerHTML = `Auto-check: <b>aktif</b> · next dalam <b>${m}m ${String(s).padStart(2,'0')}s</b>`;
+}
+setInterval(tickAutoInfo, 1000);
+$("autoToggle").addEventListener("click", ()=> setAuto(!state.autoOn));
+
+(function init(){
+  loadDomains(); loadResults();
+  if(state.domains.length > 0) $("domains").value = state.domains.join("\n");
+  const r = Object.values(state.results);
+  state.done = r.length;
+  state.blocked = r.filter(x=>x.status==="blocked").length;
+  state.safe = r.filter(x=>x.status==="safe").length;
+  state.errors = r.filter(x=>x.status!=="blocked"&&x.status!=="safe").length;
+  updateStats(); renderResults();
+  log("Siap. Tempel domain lalu klik Mulai Cek.", "#22c55e");
+})();
+</script>
+</body>
+</html>
