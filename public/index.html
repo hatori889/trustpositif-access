@@ -129,7 +129,7 @@
 
   <div class="panel">
     <h2>⏱️ Auto-check tiap 10 menit</h2>
-    <div class="switch">
+    <div class="switch" id="autoSwitch">
       <div class="toggle" id="autoToggle"></div>
       <span>Jalankan ulang otomatis dari daftar tersimpan</span>
     </div>
@@ -143,8 +143,9 @@
       <span class="stat-pill"><span class="dot" style="background:var(--accent)"></span>Total: <b id="sTotal">0</b></span>
       <span class="stat-pill"><span class="dot" style="background:var(--ok)"></span>Selesai: <b id="sDone">0</b></span>
       <span class="stat-pill"><span class="dot" style="background:var(--bad)"></span>Diblokir: <b id="sBlocked">0</b></span>
+      <span class="stat-pill"><span class="dot" style="background:var(--warn)"></span>Terdaftar: <b id="sListed">0</b></span>
       <span class="stat-pill"><span class="dot" style="background:var(--accent2)"></span>Aman: <b id="sSafe">0</b></span>
-      <span class="stat-pill"><span class="dot" style="background:var(--warn)"></span>Error: <b id="sErr">0</b></span>
+      <span class="stat-pill"><span class="dot" style="background:var(--muted)"></span>Error: <b id="sErr">0</b></span>
       <span>Progress: <b id="sPct">0%</b></span>
       <span style="color:var(--muted)">· <span id="listInfo">TrustPositif: belum dimuat</span></span>
     </div>
@@ -192,7 +193,7 @@ const state = {
   autoOn: false,
   autoTimer: null,
   nextAuto: null,
-  done: 0, blocked: 0, safe: 0, errors: 0
+  done: 0, blocked: 0, listed: 0, safe: 0, errors: 0
 };
 
 /* ============================================================
@@ -248,6 +249,7 @@ function updateStats(){
   $("sTotal").textContent   = total;
   $("sDone").textContent    = state.done;
   $("sBlocked").textContent = state.blocked;
+  if($("sListed")) $("sListed").textContent = state.listed;
   $("sSafe").textContent    = state.safe;
   $("sErr").textContent     = state.errors;
   const pct = total ? Math.round(state.done / total * 100) : 0;
@@ -257,20 +259,26 @@ function updateStats(){
 }
 
 /* ============================================================
-   RENDER TABEL — Detail = "DONE CEK" (hover lihat DNS asli)
+   RENDER TABEL — 4 KOMBINASI STATUS
    ============================================================ */
 function renderResults(){
   const tbody = $("tbody");
   if(!tbody) return;
   tbody.innerHTML = "";
   const entries = Object.entries(state.results);
-  const rank = s => s === "blocked" ? 0 : s === "safe" ? 1 : 2;
+  const rank = s => {
+    if(s === "blocked") return 0;
+    if(s === "listed")  return 1;
+    if(s === "safe")    return 2;
+    return 3;
+  };
   entries.sort((a,b) => rank(a[1].status) - rank(b[1].status));
 
   entries.forEach(([domain, r], i) => {
     const tr = document.createElement("tr");
     let pill = `<span class="pill p-muted">? ${r.status||""}</span>`;
     if(r.status === "blocked") pill = `<span class="pill p-bad">⛔ Diblokir</span>`;
+    else if(r.status === "listed") pill = `<span class="pill p-warn">⚠️ Terdaftar</span>`;
     else if(r.status === "safe") pill = `<span class="pill p-ok">✅ Aman</span>`;
     else if(r.status === "error") pill = `<span class="pill p-warn">⚠️ Error</span>`;
     else pill = `<span class="pill p-muted">❔ Unknown</span>`;
@@ -312,6 +320,7 @@ function recordResult(domain, status, detail, listed, dns){
   };
   state.done++;
   if(status === "blocked") state.blocked++;
+  else if(status === "listed") state.listed++;
   else if(status === "safe") state.safe++;
   else state.errors++;
   saveResults();
@@ -341,7 +350,8 @@ async function runCheck(){
 
   state.running  = true;
   state.stopFlag = false;
-  state.done = 0; state.blocked = 0; state.safe = 0; state.errors = 0;
+  state.done = 0; state.blocked = 0; state.listed = 0;
+  state.safe = 0; state.errors = 0;
   state.results = {};
   saveResults();
 
@@ -481,7 +491,8 @@ function attachEvents(){
       if(!confirm("Hapus SEMUA daftar domain dan hasil?")) return;
       state.domains = [];
       state.results = {};
-      state.done = 0; state.blocked = 0; state.safe = 0; state.errors = 0;
+      state.done = 0; state.blocked = 0; state.listed = 0;
+      state.safe = 0; state.errors = 0;
       $("domains").value = "";
       localStorage.removeItem(STORAGE_KEY);
       localStorage.removeItem(RESULT_KEY);
@@ -553,8 +564,9 @@ function init(){
   const r = Object.values(state.results);
   state.done    = r.length;
   state.blocked = r.filter(x => x.status === "blocked").length;
+  state.listed  = r.filter(x => x.status === "listed").length;
   state.safe    = r.filter(x => x.status === "safe").length;
-  state.errors  = r.filter(x => x.status !== "blocked" && x.status !== "safe").length;
+  state.errors  = r.filter(x => !["blocked","listed","safe"].includes(x.status)).length;
 
   updateStats();
   renderResults();
