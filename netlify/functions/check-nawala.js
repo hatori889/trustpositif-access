@@ -7,7 +7,6 @@
 import dgram from "node:dgram";
 import { randomInt } from "node:crypto";
 
-// Resolver DNS ISP Indonesia (semua wajib menerapkan TrustPositif)
 const ISP_RESOLVERS = [
   { name: "IndiHome",   ip: "118.98.44.10" },
   { name: "Telkomsel",  ip: "198.0.0.1" },
@@ -18,10 +17,11 @@ const ISP_RESOLVERS = [
 
 const GOOGLE_DOH = "https://dns.google/resolve";
 
-// IP khas halaman blokir IndiHome / Internet Positif
+// IP khas halaman blokir IndiHome / Internet Positif / Internet Sehatku
 const BLOCK_IPS = new Set([
-  "36.86.63.185",
-  "36.86.63.182",
+  "36.86.63.185",   // internetpositif.id
+  "36.86.63.182",   // internetpositif.id (alternatif)
+  "195.35.23.222",  // internetsehatku.com
   "103.155.26.2",
   "103.155.26.3",
   "103.155.26.4",
@@ -37,7 +37,7 @@ const TRUSTPOSITIF_URLS = [
   "https://raw.githubusercontent.com/alsyundawy/TrustPositif/main/fake-onlydomains.txt",
   "https://raw.githubusercontent.com/alsyundawy/TrustPositif/main/anti.piracy-onlydomains.txt",
 ];
-const TP_TTL_MS = 24 * 60 * 60 * 1000; // 24 jam
+const TP_TTL_MS = 24 * 60 * 60 * 1000;
 
 let tpCache = { set: new Set(), fetchedAt: 0, loaded: false, sources: [] };
 
@@ -252,18 +252,16 @@ async function checkOne(domain, tpSet) {
     });
     const udpResults = await Promise.all(udpPromises);
 
-    // Log debug (muncul di Netlify Logs)
     console.log(`[check] ${domain} listed=${listed} ` +
       udpResults.map(u => `${u.resolver}:${u.resp.error ? "err" : "ok(" + (u.resp.answers?.length||0) + ")"}`).join(" "));
 
-    // 1) Prioritaskan IndiHome: cek blokir dari IndiHome dulu
+    // 1) Prioritaskan IndiHome
     let blockHit = null;
     const indiResult = udpResults.find(u => u.resolver === "IndiHome");
     if (indiResult) {
       const b = detectBlockFromUdp(indiResult.resp);
       if (b) blockHit = { ...b, resolver: "IndiHome" };
     }
-    // Jika IndiHome tidak blokir, cek resolver lain
     if (!blockHit) {
       for (const { resolver, resp } of udpResults) {
         if (resolver === "IndiHome") continue;
@@ -283,7 +281,7 @@ async function checkOne(domain, tpSet) {
       return { status: "blocked", detail: `${blockHit.resolver}: ${blockHit.detail}`, listed: false, dns: true };
     }
 
-    // 2) Cek DoH Google sebagai kontrol
+    // 2) Cek DoH Google
     let googleHasA = false, googleIP = null, googleRcode = null;
     try {
       const doh = await queryDoh(domain, 1);
@@ -299,44 +297,30 @@ async function checkOne(domain, tpSet) {
       }
     } catch (e) { /* ignore */ }
 
-    // 3) IndiHome timeout, tapi Google punya A → indikasi diblokir IndiHome
     const indiResp = indiResult ? indiResult.resp : null;
     const indiErr = indiResp && indiResp.error;
     const indiRcode = indiResp && !indiErr ? indiResp.rcode : null;
     const indiAnswers = (indiResp && indiResp.answers) || [];
 
+    // 3) IndiHome timeout, tapi Google punya A → blocked
     if (indiErr && googleHasA) {
-      return {
-        status: "blocked",
-        detail: `IndiHome timeout, Google A → ${googleIP}`,
-        listed: false,
-        dns: true,
-      };
+      return { status: "blocked", detail: `IndiHome timeout, Google A → ${googleIP}`, listed: false, dns: true };
     }
 
-    // 4) IndiHome NXDOMAIN/NODATA, tapi Google punya A → diblokir IndiHome
+    // 4) IndiHome NXDOMAIN/NODATA, tapi Google punya A → blocked
     if (!indiErr && googleHasA && (indiRcode !== 0 || indiAnswers.length === 0)) {
-      return {
-        status: "blocked",
-        detail: `IndiHome NXDOMAIN/NODATA, Google A → ${googleIP}`,
-        listed: false,
-        dns: true,
-      };
+      return { status: "blocked", detail: `IndiHome NXDOMAIN/NODATA, Google A → ${googleIP}`, listed: false, dns: true };
     }
 
-    // 5) IndiHome punya A record → aman
+    // 5) IndiHome punya A record → safe
     for (const a of indiAnswers) {
-      if (a.type === "A") {
-        return { status: "safe", detail: `IndiHome: A → ${a.data}`, listed: false, dns: false };
-      }
+      if (a.type === "A") return { status: "safe", detail: `IndiHome: A → ${a.data}`, listed: false, dns: false };
     }
     for (const a of indiAnswers) {
-      if (a.type === "CNAME") {
-        return { status: "safe", detail: `IndiHome: CNAME → ${a.data}`, listed: false, dns: false };
-      }
+      if (a.type === "CNAME") return { status: "safe", detail: `IndiHome: CNAME → ${a.data}`, listed: false, dns: false };
     }
 
-    // 6) Cek resolver ISP lain sebagai fallback
+    // 6) Fallback ke resolver ISP lain
     let ispHasA = false, ispIP = null, ispResolver = null;
     for (const { resolver, resp } of udpResults) {
       if (resp.error) continue;
@@ -354,8 +338,11 @@ async function checkOne(domain, tpSet) {
       return { status: "safe", detail: `${ispResolver}: A → ${ispIP}`, listed: false, dns: false };
     }
 
-    // 7) NXDOMAIN Google → domain tidak ada
+    // 7) Google NXDOMAIN — domain tidak ada, ATAU semua ISP timeout (unknown)
     if (googleRcode === 3) {
+      if (indiErr) {
+        return { status: "unknown", detail: "IndiHome timeout, Google NXDOMAIN", listed: false, dns: false };
+      }
       return { status: "not_found", detail: "Domain tidak ada (NXDOMAIN)", listed: false, dns: false };
     }
 
