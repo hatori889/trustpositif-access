@@ -97,8 +97,8 @@
   <header>
     <div class="logo">🛡️</div>
     <div>
-      <h1>Cek Nawala Realtime</h1>
-      <div class="sub">Netlify Function + UDP DNS IndiHome · tanpa tab · ribuan domain</div>
+      <h1>ACEK NAWALA</h1>
+      <div class="sub">TAKUT NAWALA KENA MARAH BOS? CEK RIBUAN DOMAIN ANDA DI SINI BOSKU</div>
     </div>
   </header>
 
@@ -121,15 +121,12 @@ situsdewasa.net"></textarea>
       <button id="startBtn">▶️ Mulai Cek</button>
       <button id="stopBtn" class="danger" disabled>⏹️ Stop</button>
       <button id="csvBtn" class="ghost">⬇️ Ekspor CSV</button>
-      <button id="jsonBtn" class="ghost">⬇️ Ekspor JSON</button>
       <button id="clearAllBtn" class="danger">🗑️ Hapus Semua</button>
     </div>
 
     <div class="warnbox">
-      ⚠️ Backend melakukan kueri <b>UDP DNS langsung ke IndiHome (118.98.44.10)</b>
-      + fallback DoH Google sebagai kontrol. Domain yang diblokir terdeteksi via
-      <b>IP blokir</b>, <b>CNAME internetpositif</b>, <b>EDE trustpositif</b>, atau
-      <b>NXDOMAIN IndiHome vs A Google</b>.
+      ⚠️ Silahkan dicoba bosku semoga berguna
+      <b>By ACEKNAWALA</b>.
     </div>
   </div>
 
@@ -258,7 +255,7 @@ function renderResults(){
       <td class="mono" style="color:var(--muted)">${i+1}</td>
       <td class="mono">${domain}</td>
       <td>${pill}</td>
-      <td style="font-size:.76rem;color:var(--muted)">${r.detail||""}</td>
+      <td style="font-size:.76rem;color:var(--ok);font-weight:700">DONE CEK</td>
       <td class="mono" style="font-size:.72rem;color:var(--muted)">${r.time||""}</td>`;
     tbody.appendChild(tr);
   });
