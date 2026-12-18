@@ -31,7 +31,11 @@
          border:1px solid var(--border);border-radius:16px;padding:18px;
          margin-bottom:16px;box-shadow:0 10px 30px rgba(0,0,0,.35)}
   .panel h2{font-size:.78rem;text-transform:uppercase;letter-spacing:.09em;
-            color:var(--muted);margin:0 0 12px;font-weight:700}
+            color:var(--muted);margin:0 0 12px;font-weight:700;
+            display:flex;align-items:center;gap:8px}
+  .title-icons{display:inline-flex;align-items:center;gap:6px;margin-left:6px}
+  .title-icons img{width:18px;height:18px;object-fit:contain;border-radius:4px;
+                   background:rgba(255,255,255,.06);padding:2px}
   textarea{width:100%;min-height:150px;background:var(--panel2);color:var(--text);
            border:1px solid var(--border);border-radius:11px;padding:12px;
            font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.84rem;
@@ -118,7 +122,16 @@
   </header>
 
   <div class="panel">
-    <h2>📋 Daftar Domain</h2>
+    <h2>
+      Daftar Domain
+      <span class="title-icons">
+        <img src="/faviconinatogel.png" alt="inatogel" title="inatogel">
+        <img src="/faviconkepri.png" alt="kepri" title="kepri">
+        <img src="/faviconlivi.ico" alt="livi" title="livi">
+        <img src="/faviconhatoribet.ico" alt="hatoribet" title="hatoribet">
+        <img src="/faviconhmd29.png" alt="hmd29" title="hmd29">
+      </span>
+    </h2>
     <textarea id="domains" placeholder="TEMPEL SINI CEK"></textarea>
     <div class="hint">URL lengkap otomatis dinormalisasi · duplikat dihapus · <b id="countInfo">0 domain</b></div>
 
