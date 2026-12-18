@@ -1,15 +1,22 @@
-// Netlify Function: cek domain diblokir via UDP DNS langsung ke IndiHome
+// Netlify Function: cek domain diblokir via UDP DNS multi-resolver ISP Indonesia
 // + fallback DoH Google sebagai kontrol
-// + cache TrustPositif MULTI FILE (.txt + .7z) dari raw GitHub (alsyundawy/TrustPositif)
+// + cache TrustPositif dari raw GitHub (alsyundawy/TrustPositif)
 // Endpoint: POST /api/check-nawala
 // Body: { "domains": ["google.com", "judionline.com", ...] }
 
 import dgram from "node:dgram";
 import { randomInt } from "node:crypto";
-import SevenZip from "7z-wasm";
 
-const INDIHOME_DNS = "118.98.44.10";
-const GOOGLE_DOH  = "https://dns.google/resolve";
+// Resolver DNS ISP Indonesia (semua wajib menerapkan TrustPositif)
+const ISP_RESOLVERS = [
+  { name: "IndiHome",   ip: "118.98.44.10" },
+  { name: "Telkomsel",  ip: "198.0.0.1" },
+  { name: "Biznet",     ip: "180.131.144.144" },
+  { name: "FirstMedia", ip: "103.12.160.2" },
+  { name: "MyRepublic", ip: "202.152.2.2" },
+];
+
+const GOOGLE_DOH = "https://dns.google/resolve";
 
 // IP khas halaman blokir IndiHome / Internet Positif
 const BLOCK_IPS = new Set([
@@ -21,7 +28,7 @@ const BLOCK_IPS = new Set([
 ]);
 
 /* ============================================================
-   CACHE TRUSTPOSITIF — MULTI FILE (.txt + .7z) DARI RAW GITHUB
+   CACHE TRUSTPOSITIF — MULTI FILE .txt DARI RAW GITHUB
    ============================================================ */
 const TRUSTPOSITIF_URLS = [
   "https://raw.githubusercontent.com/alsyundawy/TrustPositif/main/doh-onlydomains.txt",
@@ -30,86 +37,16 @@ const TRUSTPOSITIF_URLS = [
   "https://raw.githubusercontent.com/alsyundawy/TrustPositif/main/fake-onlydomains.txt",
   "https://raw.githubusercontent.com/alsyundawy/TrustPositif/main/anti.piracy-onlydomains.txt",
 ];
-
-const TRUSTPOSITIF_7Z_URLS = [
-  "https://raw.githubusercontent.com/alsyundawy/TrustPositif/main/dns_domain_blacklist_complete_v2.txt.7z",
-  "https://raw.githubusercontent.com/alsyundawy/TrustPositif/main/dns_domain_blacklist_complete.txt.7z",
-  "https://raw.githubusercontent.com/alsyundawy/TrustPositif/main/domains_isp_valid.txt.7z",
-];
-
 const TP_TTL_MS = 24 * 60 * 60 * 1000; // 24 jam
 
-let tpCache = {
-  set: new Set(),
-  fetchedAt: 0,
-  loaded: false,
-  sources: [],
-};
+let tpCache = { set: new Set(), fetchedAt: 0, loaded: false, sources: [] };
 
-/* ============================================================
-   EKSTRAK .7z PAKAI 7z-wasm
-   ============================================================ */
-async function loadTrustPositifFrom7z() {
-  let SevenZipMod;
-  try {
-    SevenZipMod = await SevenZip();
-  } catch (e) {
-    return new Set();
-  }
-  const all = new Set();
-
-  for (const url of TRUSTPOSITIF_7Z_URLS) {
-    try {
-      const res = await fetch(url, { signal: AbortSignal.timeout(60000) });
-      if (!res.ok) continue;
-      const buf = new Uint8Array(await res.arrayBuffer());
-
-      const archiveName = "list.7z";
-      try { SevenZipMod.FS.unlink(archiveName); } catch (e) {}
-      SevenZipMod.FS.writeFile(archiveName, buf);
-
-      try {
-        SevenZipMod.callMain(["x", archiveName, "-y", "-o/tmp"]);
-      } catch (e) { /* callMain sering throw saat selesai — abaikan */ }
-
-      const files = SevenZipMod.FS.readdir("/tmp");
-      for (const f of files) {
-        if (f === "." || f === "..") continue;
-        const path = "/tmp/" + f;
-        try {
-          const stat = SevenZipMod.FS.stat(path);
-          if (SevenZipMod.FS.isDir(stat.mode)) continue;
-          const content = SevenZipMod.FS.readFile(path, { encoding: "utf8" });
-          for (const line of content.split(/\r?\n/)) {
-            const s = line.trim().toLowerCase();
-            if (!s || s.startsWith("#") || s.startsWith("!")) continue;
-            const clean = s.replace(/^\|\|/, "").replace(/\^.*$/, "").replace(/^\./, "");
-            if (clean && clean.includes(".")) all.add(clean);
-          }
-        } catch (e) { /* skip */ }
-      }
-
-      try { SevenZipMod.FS.unlink(archiveName); } catch (e) {}
-      for (const f of files) {
-        if (f === "." || f === "..") continue;
-        try { SevenZipMod.FS.unlink("/tmp/" + f); } catch (e) {}
-      }
-    } catch (e) { /* coba URL berikutnya */ }
-  }
-  return all;
-}
-
-/* ============================================================
-   MUAT DAFTAR TRUSTPOSITIF (CACHE MEMORI 24 JAM)
-   ============================================================ */
 async function loadTrustPositif() {
   if (tpCache.loaded && (Date.now() - tpCache.fetchedAt) < TP_TTL_MS) {
     return tpCache.set;
   }
   const all = new Set();
   const okSources = [];
-
-  // 1) .txt
   for (const url of TRUSTPOSITIF_URLS) {
     try {
       const res = await fetch(url, { signal: AbortSignal.timeout(25000) });
@@ -124,12 +61,6 @@ async function loadTrustPositif() {
       okSources.push(url.split("/").pop());
     } catch (e) { /* skip */ }
   }
-
-  // 2) .7z
-  const from7z = await loadTrustPositifFrom7z();
-  for (const d of from7z) all.add(d);
-  if (from7z.size > 0) okSources.push("*.7z (complete)");
-
   tpCache = {
     set: all,
     fetchedAt: Date.now(),
@@ -150,7 +81,7 @@ function isListedInTrustPositif(domain, set) {
 }
 
 /* ============================================================
-   DNS UDP QUERY (manual, tanpa dependensi)
+   DNS UDP QUERY
    ============================================================ */
 function buildDnsQuery(domain, type = 1) {
   const id = randomInt(0, 65535);
@@ -210,7 +141,6 @@ function parseDnsResponse(buf) {
 
   const answers = [];
   const edns = [];
-
   for (let i = 0; i < ancount; i++) {
     const n = readName(buf, offset); offset = n.nextOffset;
     const type = buf.readUInt16BE(offset);
@@ -247,7 +177,7 @@ function parseDnsResponse(buf) {
   return { rcode, answers, edns };
 }
 
-function queryUdp(domain, type, resolver, timeout = 3500) {
+function queryUdp(domain, type, resolver, timeout = 3000) {
   return new Promise((resolve) => {
     const sock = dgram.createSocket("udp4");
     const query = buildDnsQuery(domain, type);
@@ -270,16 +200,6 @@ function queryUdp(domain, type, resolver, timeout = 3500) {
   });
 }
 
-async function queryUdpWithRetry(domain, type, resolver, timeout = 3500, retries = 1) {
-  let last = null;
-  for (let i = 0; i <= retries; i++) {
-    last = await queryUdp(domain, type, resolver, timeout);
-    if (!last.error) return last;
-    if (i < retries) await new Promise(r => setTimeout(r, 300));
-  }
-  return last;
-}
-
 /* ============================================================
    DoH GOOGLE (kontrol)
    ============================================================ */
@@ -294,51 +214,67 @@ async function queryDoh(domain, type = 1) {
 }
 
 /* ============================================================
-   DETEKSI BLOKIR VIA DNS INDIHOME
+   DETEKSI BLOKIR DARI RESPONS UDP
    ============================================================ */
 function detectBlockFromUdp(resp) {
-  if (resp.error) return null;
+  if (!resp || resp.error) return null;
   for (const a of resp.answers) {
     if (a.type === "CNAME") {
       const t = a.data.toLowerCase();
       if (t.includes("internetpositif") || t.includes("internetsehatku")) {
-        return { status: "blocked", detail: "CNAME → " + a.data };
+        return { detail: "CNAME → " + a.data };
       }
     }
     if (a.type === "A" && BLOCK_IPS.has(a.data)) {
-      return { status: "blocked", detail: "A → " + a.data + " (IP blokir IndiHome)" };
+      return { detail: "A → " + a.data + " (IP blokir)" };
     }
   }
   for (const e of resp.edns) {
     const s = e.toLowerCase();
     if (s.includes("trustpositif") || s.includes("komdigi")) {
-      return { status: "blocked", detail: "EDE: " + e };
+      return { detail: "EDE: " + e };
     }
   }
   return null;
 }
 
 /* ============================================================
-   checkOne — hasil seperti Toolnesia
+   checkOne — multi-resolver ISP + fallback DoH
    ============================================================ */
 async function checkOne(domain, tpSet) {
   try {
     const listed = isListedInTrustPositif(domain, tpSet);
 
-    const udp = await queryUdpWithRetry(domain, 1, INDIHOME_DNS);
-    const blocked = detectBlockFromUdp(udp);
-    const dnsBlocked = !!blocked;
+    // Coba semua resolver ISP secara paralel
+    const udpPromises = ISP_RESOLVERS.map(async (r) => {
+      const resp = await queryUdp(domain, 1, r.ip);
+      return { resolver: r.name, resp };
+    });
+    const udpResults = await Promise.all(udpPromises);
+
+    // Log untuk debugging (muncul di Netlify Logs)
+    console.log(`[check] ${domain} listed=${listed} ` +
+      udpResults.map(u => `${u.resolver}:${u.resp.error ? "err" : "ok(" + (u.resp.answers?.length||0) + ")"}`).join(" "));
+
+    // Cari blokir dari resolver mana pun
+    let blockHit = null;
+    for (const { resolver, resp } of udpResults) {
+      const b = detectBlockFromUdp(resp);
+      if (b) { blockHit = { ...b, resolver }; break; }
+    }
+    const dnsBlocked = !!blockHit;
 
     if (listed && dnsBlocked) {
-      return { status: "blocked", detail: "TrustPositif + " + blocked.detail, listed: true, dns: true };
+      return { status: "blocked", detail: `${blockHit.resolver}: ${blockHit.detail} + TrustPositif`, listed: true, dns: true };
     }
     if (listed && !dnsBlocked) {
-      return { status: "listed", detail: "Terdaftar TrustPositif · ISP belum terapkan", listed: true, dns: false };
+      return { status: "listed", detail: "Terdaftar TrustPositif (ISP belum terapkan di DNS)", listed: true, dns: false };
     }
     if (!listed && dnsBlocked) {
-      return { status: "blocked", detail: "Diblokir DNS IndiHome: " + blocked.detail, listed: false, dns: true };
+      return { status: "blocked", detail: `${blockHit.resolver}: ${blockHit.detail}`, listed: false, dns: true };
     }
 
+    // Cek DoH Google sebagai kontrol
     let googleHasA = false, googleIP = null, googleRcode = null;
     try {
       const doh = await queryDoh(domain, 1);
@@ -354,31 +290,29 @@ async function checkOne(domain, tpSet) {
       }
     } catch (e) { /* ignore */ }
 
-    const indiErr = udp && udp.error;
-    const indiRcode = udp && !indiErr ? udp.rcode : null;
-    const indiAnswers = (udp && udp.answers) || [];
-
-    if (googleHasA && !indiErr && (indiRcode !== 0 || indiAnswers.length === 0)) {
-      return { status: "blocked", detail: `IndiHome NXDOMAIN/NODATA, Google A → ${googleIP}`, listed: false, dns: true };
+    // Cek apakah ada resolver ISP yang memberi A record
+    let ispHasA = false, ispIP = null, ispResolver = null;
+    for (const { resolver, resp } of udpResults) {
+      if (resp.error) continue;
+      for (const a of (resp.answers || [])) {
+        if (a.type === "A") { ispHasA = true; ispIP = a.data; ispResolver = resolver; break; }
+      }
+      if (ispHasA) break;
     }
 
-    for (const a of indiAnswers) {
-      if (a.type === "A") return { status: "safe", detail: "A → " + a.data, listed: false, dns: false };
-    }
-    for (const a of indiAnswers) {
-      if (a.type === "CNAME") return { status: "safe", detail: "CNAME → " + a.data, listed: false, dns: false };
+    // Google punya A, tapi semua ISP tidak → indikasi diblokir
+    if (googleHasA && !ispHasA) {
+      return { status: "blocked", detail: `ISP tidak menjawab A, Google A → ${googleIP}`, listed: false, dns: true };
     }
 
-    if (indiRcode === 3 && googleRcode === 3) {
+    // ISP punya A → tidak diblokir
+    if (ispHasA) {
+      return { status: "safe", detail: `${ispResolver}: A → ${ispIP}`, listed: false, dns: false };
+    }
+
+    // NXDOMAIN Google → domain tidak ada
+    if (googleRcode === 3) {
       return { status: "not_found", detail: "Domain tidak ada (NXDOMAIN)", listed: false, dns: false };
-    }
-
-    if (indiErr) {
-      return { status: "unknown", detail: `IndiHome: ${indiErr}${googleHasA ? " · Google A → " + googleIP : ""}`, listed: false, dns: false };
-    }
-
-    if (googleHasA) {
-      return { status: "blocked", detail: `Google A → ${googleIP}, IndiHome tidak menjawab A`, listed: false, dns: true };
     }
 
     return { status: "not_found", detail: "Domain tidak ada (tidak ada A/CNAME)", listed: false, dns: false };
@@ -412,7 +346,6 @@ export const handler = async (event) => {
 
   const domains = Array.isArray(body.domains) ? body.domains.slice(0, 100) : [];
 
-  // Panggilan kosong (domains: []) → hanya muat daftar & kembalikan info
   if (domains.length === 0) {
     await loadTrustPositif();
     return {
