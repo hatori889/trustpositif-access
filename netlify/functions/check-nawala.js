@@ -198,6 +198,16 @@ function queryUdp(domain, type, resolver, timeout = 3500) {
   });
 }
 
+async function queryUdpWithRetry(domain, type, resolver, timeout = 3500, retries = 1) {
+  let last = null;
+  for (let i = 0; i <= retries; i++) {
+    last = await queryUdp(domain, type, resolver, timeout);
+    if (!last.error) return last;
+    if (i < retries) await new Promise(r => setTimeout(r, 300));
+  }
+  return last;
+}
+
 /* ============================================================
    DoH GOOGLE (kontrol)
    ============================================================ */
@@ -237,17 +247,22 @@ function detectBlockFromUdp(resp) {
 }
 
 /* ============================================================
-   checkOne — 4 KOMBINASI STATUS
+   checkOne — hasil seperti Toolnesia:
+   - blocked     : diblokir aktif (IP blokir / CNAME / EDE / NXDOMAIN vs Google A)
+   - listed      : terdaftar TrustPositif tapi ISP belum terapkan
+   - safe        : tidak diblokir (ada A record di IndiHome)
+   - not_found   : domain tidak ada (NXDOMAIN di IndiHome & Google)
+   - unknown     : timeout / tidak bisa ditentukan
    ============================================================ */
 async function checkOne(domain, tpSet) {
   try {
     const listed = isListedInTrustPositif(domain, tpSet);
 
-    const udp = await queryUdp(domain, 1, INDIHOME_DNS);
+    const udp = await queryUdpWithRetry(domain, 1, INDIHOME_DNS);
     const blocked = detectBlockFromUdp(udp);
     const dnsBlocked = !!blocked;
 
-    // 1) Listed + DNS blocked → diblokir resmi & aktif
+    // 1) TrustPositif + DNS diblokir → diblokir resmi & aktif
     if (listed && dnsBlocked) {
       return {
         status: "blocked",
@@ -256,7 +271,7 @@ async function checkOne(domain, tpSet) {
         dns: true,
       };
     }
-    // 2) Listed + DNS tidak blocked → terdaftar, ISP belum terapkan
+    // 2) TrustPositif + DNS tidak diblokir → terdaftar, ISP belum terapkan
     if (listed && !dnsBlocked) {
       return {
         status: "listed",
@@ -265,7 +280,7 @@ async function checkOne(domain, tpSet) {
         dns: false,
       };
     }
-    // 3) Tidak listed + DNS blocked → diblokir khusus IndiHome
+    // 3) Tidak listed + DNS diblokir → diblokir khusus IndiHome
     if (!listed && dnsBlocked) {
       return {
         status: "blocked",
@@ -275,10 +290,12 @@ async function checkOne(domain, tpSet) {
       };
     }
 
-    // 4) Tidak listed & tidak DNS blocked → cek Google DoH kontrol
+    // 4) Cek Google DoH sebagai kontrol
     let googleHasA = false, googleIP = null;
+    let googleRcode = null;
     try {
       const doh = await queryDoh(domain, 1);
+      googleRcode = doh.Status; // 0=NOERROR, 2=SERVFAIL, 3=NXDOMAIN
       for (const a of (doh.Answer || [])) {
         if (a.type === 1) { googleHasA = true; googleIP = a.data; break; }
       }
@@ -295,8 +312,12 @@ async function checkOne(domain, tpSet) {
       }
     } catch (e) { /* ignore */ }
 
-    // IndiHome NXDOMAIN tapi Google punya A → indikasi diblokir
-    if (googleHasA && udp && !udp.error && (udp.rcode !== 0 || udp.answers.length === 0)) {
+    const indiErr = udp && udp.error;
+    const indiRcode = udp && !indiErr ? udp.rcode : null;
+    const indiAnswers = (udp && udp.answers) || [];
+
+    // 5) IndiHome NXDOMAIN/NODATA tapi Google punya A → diblokir IndiHome
+    if (googleHasA && !indiErr && (indiRcode !== 0 || indiAnswers.length === 0)) {
       return {
         status: "blocked",
         detail: `IndiHome NXDOMAIN/NODATA, Google A → ${googleIP}`,
@@ -305,27 +326,55 @@ async function checkOne(domain, tpSet) {
       };
     }
 
-    // Ada A record dari IndiHome → aman
-    for (const a of (udp.answers || [])) {
+    // 6) Ada A record di IndiHome → aman / tidak diblokir
+    for (const a of indiAnswers) {
       if (a.type === "A") {
         return { status: "safe", detail: "A → " + a.data, listed: false, dns: false };
       }
     }
-    for (const a of (udp.answers || [])) {
+    for (const a of indiAnswers) {
       if (a.type === "CNAME") {
         return { status: "safe", detail: "CNAME → " + a.data, listed: false, dns: false };
       }
     }
 
-    if (googleHasA) {
+    // 7) Kedua resolver NXDOMAIN → domain tidak ada
+    if (indiRcode === 3 && googleRcode === 3) {
       return {
-        status: "unknown",
-        detail: `IndiHome: ${udp.error || "no A"} · Google A → ${googleIP}`,
+        status: "not_found",
+        detail: "Domain tidak ada (NXDOMAIN)",
         listed: false,
         dns: false,
       };
     }
-    return { status: "unknown", detail: "tidak ada A/CNAME record", listed: false, dns: false };
+
+    // 8) IndiHome timeout / error jaringan → unknown
+    if (indiErr) {
+      return {
+        status: "unknown",
+        detail: `IndiHome: ${indiErr}${googleHasA ? " · Google A → " + googleIP : ""}`,
+        listed: false,
+        dns: false,
+      };
+    }
+
+    // 9) Google punya A tapi IndiHome tidak → blocked
+    if (googleHasA) {
+      return {
+        status: "blocked",
+        detail: `Google A → ${googleIP}, IndiHome tidak menjawab A`,
+        listed: false,
+        dns: true,
+      };
+    }
+
+    // 10) Tidak ada A/CNAME di mana pun → domain tidak ada
+    return {
+      status: "not_found",
+      detail: "Domain tidak ada (tidak ada A/CNAME)",
+      listed: false,
+      dns: false,
+    };
   } catch (e) {
     return {
       status: "error",
