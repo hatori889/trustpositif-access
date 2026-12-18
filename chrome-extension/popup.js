@@ -1,265 +1,102 @@
-
 const $ = id => document.getElementById(id);
-
+let candidates = [];
 let stopRequested = false;
-
-function status(message) {
-  $("status").textContent = message;
-}
-
+const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
+function say(text) { $('status').textContent = text; }
 function parseProxy(value) {
-  const match = value.trim().match(
-    /^(\d{1,3}(?:\.\d{1,3}){3}):(\d{1,5})$/
-  );
-
-  if (!match) return null;
-
-  const octets = match[1].split(".").map(Number);
-  const port = Number(match[2]);
-
-  if (
-    !octets.every(n => n >= 0 && n <= 255) ||
-    port < 1 || port > 65535
-  ) return null;
-
-  return {
-    text: value.trim(),
-    host: match[1],
-    port
-  };
+  const m = String(value).trim().match(/^(\d{1,3}(?:\.\d{1,3}){3}):(\d{1,5})$/);
+  if (!m) return null;
+  const octets = m[1].split('.').map(Number), port = Number(m[2]);
+  if (!octets.every(n => n >= 0 && n <= 255) || port < 1 || port > 65535) return null;
+  return { text: `${m[1]}:${port}`, host: m[1], port };
 }
-
-const wait = ms =>
-  new Promise(resolve => setTimeout(resolve, ms));
-
-async function timedFetch(url, options, timeoutMs) {
+async function fetchWithTimeout(url, options = {}, ms = 9000) {
   const controller = new AbortController();
-
-  const timer = setTimeout(
-    () => controller.abort(),
-    timeoutMs
-  );
-
-  try {
-    return await fetch(url, {
-      ...options,
-      signal: controller.signal,
-      cache: "no-store"
-    });
-  } finally {
-    clearTimeout(timer);
-  }
+  const timer = setTimeout(() => controller.abort(), ms);
+  try { return await fetch(url, { ...options, signal: controller.signal, cache: 'no-store' }); }
+  finally { clearTimeout(timer); }
 }
-
+async function getProxyList() {
+  const site = $('siteUrl').value.trim().replace(/\/$/, '');
+  if (!/^https:\/\//i.test(site)) throw new Error('Masukkan URL website Netlify lengkap, contoh https://nama-situs.netlify.app');
+  await chrome.storage.local.set({ netlifySite: site });
+  const endpoint = `${site}/.netlify/functions/proxies`;
+  const response = await fetchWithTimeout(endpoint, {}, 18000);
+  if (!response.ok) throw new Error(`Netlify Function HTTP ${response.status}`);
+  const data = await response.json();
+  if (!data.ok || !Array.isArray(data.proxies)) throw new Error(data.error || 'Format daftar proxy tidak valid');
+  candidates = [...new Set(data.proxies.map(parseProxy).filter(Boolean).map(p => p.text))].map(parseProxy);
+  $('count').textContent = candidates.length;
+  $('source').textContent = `${data.source || 'Sumber proxy'} • ${data.fetchedAt ? new Date(data.fetchedAt).toLocaleString() : ''}`;
+  return candidates;
+}
 async function installProxy(proxy) {
   await chrome.proxy.settings.set({
-    value: {
-      mode: "fixed_servers",
-      rules: {
-        singleProxy: {
-          scheme: "http",
-          host: proxy.host,
-          port: proxy.port
-        },
-        bypassList: ["localhost", "127.0.0.1"]
-      }
-    },
-    scope: "regular"
+    value: { mode: 'fixed_servers', rules: { singleProxy: { scheme: 'http', host: proxy.host, port: proxy.port }, bypassList: ['localhost', '127.0.0.1'] } },
+    scope: 'regular'
   });
-
-  await chrome.storage.local.set({
-    proxy: proxy.text,
-    connected: true
-  });
-
-  await wait(900);
+  await chrome.storage.local.set({ proxy: proxy.text, connected: true });
+  await pause(1000);
 }
-
-async function checkOne(proxy) {
+async function testCandidate(proxy) {
   await installProxy(proxy);
-
-  // Tes IP keluar Indonesia
-  const ipResponse = await timedFetch(
-    "https://ipinfo.io/json",
-    {},
-    7000
-  );
-
-  if (!ipResponse.ok) {
-    throw new Error("Pemeriksaan IP HTTP " + ipResponse.status);
-  }
-
-  const ipData = await ipResponse.json();
-
-  if ((ipData.country || "").toUpperCase() !== "ID") {
-    throw new Error(
-      "IP bukan Indonesia (" +
-      (ipData.country || "tidak diketahui") + ")"
-    );
-  }
-
-  // Tes koneksi ke portal TrustPositif.
-  // no-cors tidak dapat membaca status HTTP atau isi halaman.
-  await timedFetch(
-    "https://trustpositif.komdigi.go.id/",
-    {
-      mode: "no-cors",
-      redirect: "follow"
-    },
-    9000
-  );
-
-  return ipData;
+  // Tes identitas IP keluar. Respons ini harus terbaca oleh extension.
+  const ipResponse = await fetchWithTimeout('https://ipinfo.io/json', {}, 8000);
+  if (!ipResponse.ok) throw new Error(`IP check HTTP ${ipResponse.status}`);
+  const ip = await ipResponse.json();
+  if (String(ip.country || '').toUpperCase() !== 'ID') throw new Error(`IP keluar bukan Indonesia (${ip.country || 'tidak diketahui'})`);
+  // no-cors hanya menguji apakah request jaringan selesai; tidak membuktikan HTTP 200 atau halaman dapat digunakan.
+  await fetchWithTimeout('https://trustpositif.komdigi.go.id/', { mode: 'no-cors', redirect: 'follow' }, 10000);
+  return ip;
 }
-
-$("auto").onclick = async () => {
-
-  const proxies = [
-    ...new Set(
-      $("proxyList").value
-        .split(/[\r\n,;]+/)
-        .map(parseProxy)
-        .filter(Boolean)
-        .map(p => p.text)
-    )
-  ].map(parseProxy);
-
-  if (!proxies.length) {
-    status("Masukkan minimal satu proxy valid dengan format IP:PORT.");
-    return;
-  }
-
-  stopRequested = false;
-
-  $("auto").disabled = true;
-  $("stop").disabled = false;
-  $("open").disabled = true;
-  $("selectedProxy").value = "";
-
-  let passed = false;
-  const log = [];
-
+$('fetch').addEventListener('click', async () => {
+  $('fetch').disabled = true; $('auto').disabled = true;
+  say('Mengambil daftar kandidat proxy dari Netlify…');
   try {
-    for (let i = 0; i < proxies.length; i++) {
-
+    const list = await getProxyList();
+    say(list.length ? `Berhasil mengambil ${list.length} kandidat. Klik AUTO CHECK ALL & SELECT untuk memeriksa satu per satu.` : 'Sumber tidak mengembalikan kandidat proxy. Coba lagi nanti.');
+  } catch (e) { say(`Gagal mengambil daftar: ${e.message}`); }
+  finally { $('fetch').disabled = false; $('auto').disabled = false; }
+});
+$('auto').addEventListener('click', async () => {
+  $('auto').disabled = true; $('fetch').disabled = true; $('stop').disabled = false; $('open').disabled = true; $('selected').value = '';
+  stopRequested = false;
+  const log = [];
+  try {
+    if (!candidates.length) await getProxyList();
+    if (!candidates.length) throw new Error('Tidak ada kandidat proxy dari sumber.');
+    let selected = false;
+    for (let i = 0; i < candidates.length; i++) {
       if (stopRequested) break;
-
-      const proxy = proxies[i];
-
-      status(
-        `Memeriksa ${i + 1}/${proxies.length}: ${proxy.text}\n` +
-        "Tes IP Indonesia dan koneksi portal…\n\n" +
-        log.slice(-5).join("\n")
-      );
-
+      const proxy = candidates[i];
+      say(`Memeriksa ${i + 1}/${candidates.length}: ${proxy.text}\nTes IP Indonesia dan koneksi jaringan portal…\n\n${log.slice(-7).join('\n')}`);
       try {
-
-        const ip = await checkOne(proxy);
-
+        const ip = await testCandidate(proxy);
         if (stopRequested) break;
-
-        passed = true;
-
-        $("selectedProxy").value = proxy.text;
-        $("open").disabled = false;
-
-        log.push(
-          `LOLOS: ${proxy.text} | IP ${ip.ip || "-"} | ` +
-          `${ip.org || "ISP tidak diketahui"} | Indonesia`
-        );
-
-        status(
-          "AUTO SELECT BERHASIL ✓\n" +
-          log.join("\n") +
-          "\n\nProxy terpilih sudah dipasang di Chrome. " +
-          "Klik OPEN TRUSTPOSITIF untuk mencoba portal."
-        );
-
+        selected = true;
+        $('selected').value = proxy.text;
+        $('open').disabled = false;
+        log.push(`KANDIDAT LOLOS: ${proxy.text} | IP ${ip.ip || '-'} | ${ip.org || 'ISP tidak diketahui'} | ID`);
+        say(`${log.join('\n')}\n\nKandidat pertama yang lolos telah dipasang di Chrome. Klik BUKA PORTAL TRUSTPOSITIF dan pastikan halaman benar-benar terbuka. Status ini bukan jaminan portal menerima koneksi.`);
         break;
-
-      } catch (error) {
-
-        log.push(
-          `GAGAL: ${proxy.text} — ` +
-          (error.name === "AbortError"
-            ? "timeout"
-            : error.message)
-        );
+      } catch (e) {
+        log.push(`GAGAL ${proxy.text}: ${e.name === 'AbortError' ? 'timeout' : e.message}`);
       }
     }
-
-    if (!passed) {
-
-      if (stopRequested) {
-        status(
-          "Pemeriksaan dihentikan.\n" +
-          log.join("\n")
-        );
-      } else {
-        status(
-          "Tidak ada proxy yang lolos pemeriksaan.\n" +
-          log.join("\n") +
-          "\n\nCoba daftar lain atau periksa kembali nanti."
-        );
-      }
-    }
-
-  } finally {
-
-    $("auto").disabled = false;
-    $("stop").disabled = true;
-
-  }
-};
-
-$("stop").onclick = () => {
-  stopRequested = true;
-  status(
-    "Menghentikan pemeriksaan setelah tes yang sedang berjalan selesai…"
-  );
-};
-
-$("open").onclick = () => {
-  chrome.tabs.create({
-    url: "https://trustpositif.komdigi.go.id/"
-  });
-};
-
-$("disconnect").onclick = async () => {
-
-  await chrome.proxy.settings.clear({
-    scope: "regular"
-  });
-
-  await chrome.storage.local.set({
-    connected: false
-  });
-
-  $("selectedProxy").value = "";
-  $("open").disabled = true;
-
-  status(
-    "Proxy Chrome telah diputus. " +
-    "Koneksi kembali ke pengaturan normal."
-  );
-};
-
-chrome.storage.local.get(
-  ["proxy", "connected"],
-  data => {
-
-    if (data.proxy) {
-      $("selectedProxy").value = data.proxy;
-    }
-
-    if (data.connected) {
-      status(
-        "Proxy sebelumnya tersimpan: " +
-        data.proxy +
-        "\nMasukkan daftar proxy untuk AUTO CHECK, " +
-        "atau putuskan proxy."
-      );
-    }
-
-  }
-);
+    if (!selected) say((stopRequested ? 'Pemeriksaan dihentikan.' : 'Tidak ada kandidat yang lolos.') + '\n' + log.join('\n'));
+  } catch (e) { say(`Pemeriksaan gagal: ${e.message}`); }
+  finally { $('auto').disabled = false; $('fetch').disabled = false; $('stop').disabled = true; }
+});
+$('stop').addEventListener('click', () => { stopRequested = true; say('Permintaan berhenti diterima. Menunggu tes yang sedang berjalan selesai…'); });
+$('open').addEventListener('click', () => chrome.tabs.create({ url: 'https://trustpositif.komdigi.go.id/' }));
+$('disconnect').addEventListener('click', async () => {
+  await chrome.proxy.settings.clear({ scope: 'regular' });
+  await chrome.storage.local.set({ connected: false });
+  $('selected').value = ''; $('open').disabled = true;
+  say('Proxy Chrome diputus. Pengaturan proxy kembali ke konfigurasi normal.');
+});
+chrome.storage.local.get(['proxy', 'connected', 'netlifySite'], data => {
+  if (data.netlifySite) $('siteUrl').value = data.netlifySite;
+  if (data.proxy) $('selected').value = data.proxy;
+  if (data.connected) say(`Proxy tersimpan: ${data.proxy}\nKlik PUTUSKAN PROXY untuk menonaktifkannya, atau ambil daftar baru untuk pemeriksaan.`);
+});
