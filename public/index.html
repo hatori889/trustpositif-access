@@ -148,7 +148,7 @@
       <span class="stat-pill"><span class="dot" style="background:var(--muted)"></span>Tidak terdaftar: <b id="sUnknown">0</b></span>
       <span class="stat-pill"><span class="dot" style="background:var(--bad)"></span>Error: <b id="sErr">0</b></span>
       <span>Progress: <b id="sPct">0%</b></span>
-      <span style="color:var(--muted)">· <span id="listInfo">TrustPositif: belum dimuat</span></span>
+      <span style="color:var(--muted)">· <span id="listInfo">TrustPositif: memuat…</span></span>
     </div>
     <div class="log" id="logBox" style="margin-top:12px">Siap.</div>
   </div>
@@ -355,6 +355,32 @@ async function checkBatch(domains){
   });
   if(!res.ok) throw new Error("HTTP " + res.status);
   return await res.json();
+}
+
+/* ============================================================
+   MUAT INFO DAFTAR TRUSTPOSITIF SAAT HALAMAN DIBUKA
+   — kirim domains: [] supaya Function memuat daftar & balas
+     listLoaded / listSize tanpa harus klik Mulai Cek.
+   ============================================================ */
+async function loadListInfo(){
+  if(!$("listInfo")) return;
+  $("listInfo").textContent = "TrustPositif: memuat…";
+  try {
+    const res = await fetch(API_URL, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ domains: [] })
+    });
+    if(!res.ok) throw new Error("HTTP " + res.status);
+    const data = await res.json();
+    if(data.listLoaded){
+      $("listInfo").textContent = `TrustPositif: ${(data.listSize||0).toLocaleString()} domain`;
+    } else {
+      $("listInfo").textContent = "TrustPositif: gagal dimuat";
+    }
+  } catch(e){
+    $("listInfo").textContent = "TrustPositif: gagal dimuat";
+  }
 }
 
 /* ============================================================
@@ -588,6 +614,9 @@ function init(){
   updateStats();
   renderResults();
   attachEvents();
+
+  // muat info TrustPositif saat halaman dibuka
+  loadListInfo();
 
   const savedAuto = localStorage.getItem(AUTO_KEY) === "1";
   if(savedAuto) setAuto(true);
