@@ -1,0 +1,57 @@
+name: Refresh Trust Positif to Cloudinary
+
+on:
+  schedule:
+    - cron: "0 * * * *"
+  workflow_dispatch:
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Install 7z + curl
+        run: sudo apt-get update && sudo apt-get install -y p7zip-full curl
+
+      - name: Download & extract 7z
+        run: |
+          mkdir -p extracted
+          curl -L -o list.7z "https://raw.githubusercontent.com/alsyundawy/TrustPositif/main/dns_domain_blacklist_complete_v2.txt.7z"
+          7z x list.7z -y -oextracted
+          ls -la extracted
+
+      - name: Merge normalize dedupe
+        run: |
+          : > trustpositif.txt
+          find extracted -type f -name "*.txt" -exec cat {} \; >> trustpositif.txt
+          for u in \
+            "https://raw.githubusercontent.com/alsyundawy/TrustPositif/main/doh-onlydomains.txt" \
+            "https://raw.githubusercontent.com/alsyundawy/TrustPositif/main/gambling-onlydomains.txt" \
+            "https://raw.githubusercontent.com/alsyundawy/TrustPositif/main/nsfw-onlydomains.txt" \
+            "https://raw.githubusercontent.com/alsyundawy/TrustPositif/main/fake-onlydomains.txt" \
+            "https://raw.githubusercontent.com/alsyundawy/TrustPositif/main/anti.piracy-onlydomains.txt"
+          do
+            curl -sL "$u" >> trustpositif.txt || true
+          done
+          tr '[:upper:]' '[:lower:]' < trustpositif.txt \
+            | sed -E 's/^\|\|//; s/\^.*$//; s/^\.//; s/^[[:space:]]+//; s/[[:space:]]+$//' \
+            | grep -E '^[a-z0-9.-]+\.[a-z]{2,}$' \
+            | sort -u > trustpositif.clean.txt
+          mv trustpositif.clean.txt trustpositif.txt
+          echo "Jumlah domain unik:"
+          wc -l trustpositif.txt
+
+      - name: Upload ke Cloudinary
+        env:
+          CLOUD_NAME: ${{ secrets.CLOUDINARY_CLOUD_NAME }}
+          API_KEY: ${{ secrets.CLOUDINARY_API_KEY }}
+          API_SECRET: ${{ secrets.CLOUDINARY_API_SECRET }}
+        run: |
+          TIMESTAMP=$(date +%s)
+          SIG=$(printf "public_id=trustpositif&timestamp=%s%s" "$TIMESTAMP" "$API_SECRET" | sha1sum | cut -d' ' -f1)
+          curl -sS -X POST "https://api.cloudinary.com/v1_1/${CLOUD_NAME}/raw/upload" \
+            -F "file=@trustpositif.txt" \
+            -F "public_id=trustpositif" \
+            -F "timestamp=${TIMESTAMP}" \
+            -F "api_key=${API_KEY}" \
+            -F "signature=${SIG}" \
+            | tee upload_result.json
