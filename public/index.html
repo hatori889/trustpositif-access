@@ -146,6 +146,7 @@
       <span class="stat-pill"><span class="dot" style="background:var(--accent2)"></span>Aman: <b id="sSafe">0</b></span>
       <span class="stat-pill"><span class="dot" style="background:var(--warn)"></span>Error: <b id="sErr">0</b></span>
       <span>Progress: <b id="sPct">0%</b></span>
+      <span style="color:var(--muted)">· <span id="listInfo">TrustPositif: belum dimuat</span></span>
     </div>
     <div class="log" id="logBox" style="margin-top:12px">Siap.</div>
   </div>
@@ -158,6 +159,8 @@
           <th style="width:44px">#</th>
           <th>Domain</th>
           <th style="width:120px">Status</th>
+          <th style="width:90px">TrustPositif</th>
+          <th style="width:80px">DNS</th>
           <th>Detail</th>
           <th style="width:110px">Waktu</th>
         </tr></thead>
@@ -273,10 +276,19 @@ function renderResults(){
     else pill = `<span class="pill p-muted">❔ Unknown</span>`;
 
     const rawDetail = (r.detail || "").replace(/"/g, '&quot;');
+    const tpCell = r.listed
+      ? `<span style="color:var(--bad);font-weight:700">Ya</span>`
+      : `<span style="color:var(--muted)">Tidak</span>`;
+    const dnsCell = r.dns
+      ? `<span style="color:var(--bad);font-weight:700">Ya</span>`
+      : `<span style="color:var(--muted)">Tidak</span>`;
+
     tr.innerHTML = `
       <td class="mono" style="color:var(--muted)">${i+1}</td>
       <td class="mono">${domain}</td>
       <td>${pill}</td>
+      <td>${tpCell}</td>
+      <td>${dnsCell}</td>
       <td title="${rawDetail}"
           style="font-size:.76rem;color:var(--ok);font-weight:700;letter-spacing:.02em">
         DONE CEK
@@ -289,11 +301,13 @@ function renderResults(){
 /* ============================================================
    SIMPAN HASIL
    ============================================================ */
-function recordResult(domain, status, detail){
+function recordResult(domain, status, detail, listed, dns){
   if(state.results[domain]) return;
   state.results[domain] = {
     status,
     detail: (detail||"").slice(0,200),
+    listed: !!listed,
+    dns: !!dns,
     time: new Date().toLocaleTimeString()
   };
   state.done++;
@@ -347,15 +361,20 @@ async function runCheck(){
     try{
       const data = await checkBatch(chunk);
       const results = data.results || {};
+      if(data.listLoaded !== undefined && $("listInfo")){
+        $("listInfo").textContent = data.listLoaded
+          ? `TrustPositif: ${(data.listSize||0).toLocaleString()} domain`
+          : "TrustPositif: gagal dimuat";
+      }
       for(const d of chunk){
         const r = results[d];
-        if(r) recordResult(d, r.status, r.detail);
-        else  recordResult(d, "unknown", "tidak ada respons");
+        if(r) recordResult(d, r.status, r.detail, r.listed, r.dns);
+        else  recordResult(d, "unknown", "tidak ada respons", false, false);
       }
       log(`Batch selesai: ${chunk.length} domain`, "#22c55e");
     }catch(e){
       log(`Batch gagal: ${e.message}`, "#ef4444");
-      for(const d of chunk) recordResult(d, "error", e.message);
+      for(const d of chunk) recordResult(d, "error", e.message, false, false);
     }
   }
 
@@ -475,9 +494,15 @@ function attachEvents(){
 
   if(csvBtn){
     csvBtn.addEventListener("click", () => {
-      const rows = [["domain","status","detail","time"]];
+      const rows = [["domain","status","trustpositif","dnsIndiHome","detail","time"]];
       Object.entries(state.results).forEach(([d,r])=>{
-        rows.push([d, r.status||"", (r.detail||"").replace(/"/g,'""'), r.time||""]);
+        rows.push([
+          d, r.status||"",
+          r.listed ? "Ya" : "Tidak",
+          r.dns ? "Ya" : "Tidak",
+          (r.detail||"").replace(/"/g,'""'),
+          r.time||""
+        ]);
       });
       downloadFile(
         rows.map(r => r.map(c => `"${c}"`).join(",")).join("\n"),
