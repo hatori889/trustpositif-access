@@ -1,6 +1,6 @@
 // Netlify Function: cek domain diblokir via UDP DNS langsung ke IndiHome
 // + fallback DoH Google sebagai kontrol
-// + cache TrustPositif dari raw GitHub (alsyundawy/TrustPositif) di memori
+// + cache TrustPositif MULTI FILE dari raw GitHub (alsyundawy/TrustPositif)
 // Endpoint: POST /api/check-nawala
 // Body: { "domains": ["google.com", "judionline.com", ...] }
 
@@ -20,11 +20,14 @@ const BLOCK_IPS = new Set([
 ]);
 
 /* ============================================================
-   TAMBAHAN: CACHE TRUSTPOSITIF DARI RAW GITHUB
+   CACHE TRUSTPOSITIF — MULTI FILE DARI RAW GITHUB
    ============================================================ */
 const TRUSTPOSITIF_URLS = [
   "https://raw.githubusercontent.com/alsyundawy/TrustPositif/main/doh-onlydomains.txt",
-  "https://raw.githubusercontent.com/alsyundawy/TrustPositif/master/doh-onlydomains.txt",
+  "https://raw.githubusercontent.com/alsyundawy/TrustPositif/main/gambling-onlydomains.txt",
+  "https://raw.githubusercontent.com/alsyundawy/TrustPositif/main/nsfw-onlydomains.txt",
+  "https://raw.githubusercontent.com/alsyundawy/TrustPositif/main/fake-onlydomains.txt",
+  "https://raw.githubusercontent.com/alsyundawy/TrustPositif/main/anti.piracy-onlydomains.txt",
 ];
 const TP_TTL_MS = 24 * 60 * 60 * 1000; // 24 jam
 
@@ -32,31 +35,36 @@ let tpCache = {
   set: new Set(),
   fetchedAt: 0,
   loaded: false,
-  source: null,
+  sources: [],
 };
 
 async function loadTrustPositif() {
   if (tpCache.loaded && (Date.now() - tpCache.fetchedAt) < TP_TTL_MS) {
     return tpCache.set;
   }
+  const all = new Set();
+  const okSources = [];
   for (const url of TRUSTPOSITIF_URLS) {
     try {
       const res = await fetch(url, { signal: AbortSignal.timeout(25000) });
       if (!res.ok) continue;
       const text = await res.text();
-      const set = new Set();
       for (const line of text.split(/\r?\n/)) {
         const s = line.trim().toLowerCase();
         if (!s || s.startsWith("#") || s.startsWith("!")) continue;
         const clean = s.replace(/^\|\|/, "").replace(/\^.*$/, "").replace(/^\./, "");
-        if (clean && clean.includes(".")) set.add(clean);
+        if (clean && clean.includes(".")) all.add(clean);
       }
-      tpCache = { set, fetchedAt: Date.now(), loaded: true, source: url };
-      return set;
-    } catch (e) { /* coba URL berikutnya */ }
+      okSources.push(url.split("/").pop());
+    } catch (e) { /* coba file berikutnya */ }
   }
-  tpCache = { set: new Set(), fetchedAt: Date.now(), loaded: false, source: null };
-  return tpCache.set;
+  tpCache = {
+    set: all,
+    fetchedAt: Date.now(),
+    loaded: okSources.length > 0,
+    sources: okSources,
+  };
+  return all;
 }
 
 function isListedInTrustPositif(domain, set) {
@@ -70,7 +78,7 @@ function isListedInTrustPositif(domain, set) {
 }
 
 /* ============================================================
-   DNS UDP QUERY (manual, tanpa dependensi) — TIDAK DIUBAH
+   DNS UDP QUERY (manual, tanpa dependensi)
    ============================================================ */
 function buildDnsQuery(domain, type = 1) {
   const id = randomInt(0, 65535);
@@ -191,7 +199,7 @@ function queryUdp(domain, type, resolver, timeout = 3500) {
 }
 
 /* ============================================================
-   DoH Google (kontrol) — TIDAK DIUBAH
+   DoH GOOGLE (kontrol)
    ============================================================ */
 async function queryDoh(domain, type = 1) {
   const url = `${GOOGLE_DOH}?name=${encodeURIComponent(domain)}&type=${type}`;
@@ -204,7 +212,7 @@ async function queryDoh(domain, type = 1) {
 }
 
 /* ============================================================
-   Deteksi blokir — TIDAK DIUBAH
+   DETEKSI BLOKIR VIA DNS INDIHOME
    ============================================================ */
 function detectBlockFromUdp(resp) {
   if (resp.error) return null;
@@ -225,17 +233,11 @@ function detectBlockFromUdp(resp) {
       return { status: "blocked", detail: "EDE: " + e };
     }
   }
-  for (const a of resp.answers) {
-    if (a.type === "A") return { status: "safe", detail: "A → " + a.data };
-  }
-  for (const a of resp.answers) {
-    if (a.type === "CNAME") return { status: "safe", detail: "CNAME → " + a.data };
-  }
   return null;
 }
 
 /* ============================================================
-   checkOne — inti TIDAK DIUBAH, hanya tambah field listed/dns
+   checkOne — 4 KOMBINASI STATUS
    ============================================================ */
 async function checkOne(domain, tpSet) {
   try {
@@ -243,10 +245,38 @@ async function checkOne(domain, tpSet) {
 
     const udp = await queryUdp(domain, 1, INDIHOME_DNS);
     const blocked = detectBlockFromUdp(udp);
-    if (blocked) return { ...blocked, listed, dns: true };
+    const dnsBlocked = !!blocked;
 
-    let googleHasA = false;
-    let googleIP = null;
+    // 1) Listed + DNS blocked → diblokir resmi & aktif
+    if (listed && dnsBlocked) {
+      return {
+        status: "blocked",
+        detail: "TrustPositif + " + blocked.detail,
+        listed: true,
+        dns: true,
+      };
+    }
+    // 2) Listed + DNS tidak blocked → terdaftar, ISP belum terapkan
+    if (listed && !dnsBlocked) {
+      return {
+        status: "listed",
+        detail: "Terdaftar TrustPositif · ISP belum terapkan",
+        listed: true,
+        dns: false,
+      };
+    }
+    // 3) Tidak listed + DNS blocked → diblokir khusus IndiHome
+    if (!listed && dnsBlocked) {
+      return {
+        status: "blocked",
+        detail: "Diblokir DNS IndiHome: " + blocked.detail,
+        listed: false,
+        dns: true,
+      };
+    }
+
+    // 4) Tidak listed & tidak DNS blocked → cek Google DoH kontrol
+    let googleHasA = false, googleIP = null;
     try {
       const doh = await queryDoh(domain, 1);
       for (const a of (doh.Answer || [])) {
@@ -255,47 +285,91 @@ async function checkOne(domain, tpSet) {
       if (doh.Comment) {
         const c = JSON.stringify(doh.Comment).toLowerCase();
         if (c.includes("trustpositif") || c.includes("komdigi")) {
-          return { status: "blocked", detail: "EDE(DoH): " + doh.Comment, listed, dns: true };
+          return {
+            status: "blocked",
+            detail: "EDE(DoH): " + doh.Comment,
+            listed: false,
+            dns: true,
+          };
         }
       }
-    } catch(e) { /* ignore */ }
+    } catch (e) { /* ignore */ }
 
+    // IndiHome NXDOMAIN tapi Google punya A → indikasi diblokir
     if (googleHasA && udp && !udp.error && (udp.rcode !== 0 || udp.answers.length === 0)) {
-      return { status: "blocked",
-               detail: `IndiHome NXDOMAIN/NODATA, Google A → ${googleIP}`,
-               listed, dns: true };
+      return {
+        status: "blocked",
+        detail: `IndiHome NXDOMAIN/NODATA, Google A → ${googleIP}`,
+        listed: false,
+        dns: true,
+      };
     }
 
+    // Ada A record dari IndiHome → aman
     for (const a of (udp.answers || [])) {
-      if (a.type === "A") return { status: "safe", detail: "A → " + a.data, listed, dns: false };
+      if (a.type === "A") {
+        return { status: "safe", detail: "A → " + a.data, listed: false, dns: false };
+      }
+    }
+    for (const a of (udp.answers || [])) {
+      if (a.type === "CNAME") {
+        return { status: "safe", detail: "CNAME → " + a.data, listed: false, dns: false };
+      }
     }
 
     if (googleHasA) {
-      return { status: "unknown",
-               detail: `IndiHome: ${udp.error || "no A"} · Google A → ${googleIP}`,
-               listed, dns: false };
+      return {
+        status: "unknown",
+        detail: `IndiHome: ${udp.error || "no A"} · Google A → ${googleIP}`,
+        listed: false,
+        dns: false,
+      };
     }
-
-    return { status: "unknown", detail: "tidak ada A/CNAME record", listed, dns: false };
+    return { status: "unknown", detail: "tidak ada A/CNAME record", listed: false, dns: false };
   } catch (e) {
-    return { status: "error", detail: String(e.message).slice(0, 120), listed: false, dns: false };
+    return {
+      status: "error",
+      detail: String(e.message).slice(0, 120),
+      listed: false,
+      dns: false,
+    };
   }
 }
 
 /* ============================================================
-   HANDLER — tambah muat tpSet + field listLoaded/listSize
+   HANDLER
    ============================================================ */
 export const handler = async (event) => {
+  if (event.httpMethod === "OPTIONS") {
+    return {
+      statusCode: 204,
+      headers: {
+        "Access-Control-Allow-Origin": "*",
+        "Access-Control-Allow-Methods": "POST, OPTIONS",
+        "Access-Control-Allow-Headers": "Content-Type",
+      },
+      body: "",
+    };
+  }
   if (event.httpMethod !== "POST") {
     return { statusCode: 405, body: JSON.stringify({ error: "Method not allowed" }) };
   }
+
   let body;
   try { body = JSON.parse(event.body || "{}"); }
   catch { return { statusCode: 400, body: JSON.stringify({ error: "Invalid JSON" }) }; }
 
   const domains = Array.isArray(body.domains) ? body.domains.slice(0, 100) : [];
   if (domains.length === 0) {
-    return { statusCode: 200, body: JSON.stringify({ results: {}, listLoaded: tpCache.loaded, listSize: tpCache.set.size }) };
+    return {
+      statusCode: 200,
+      body: JSON.stringify({
+        results: {},
+        listLoaded: tpCache.loaded,
+        listSize: tpCache.set.size,
+        listSources: tpCache.sources,
+      }),
+    };
   }
 
   const tpSet = await loadTrustPositif();
@@ -320,6 +394,7 @@ export const handler = async (event) => {
       results,
       listLoaded: tpCache.loaded,
       listSize: tpCache.set.size,
+      listSources: tpCache.sources,
     }),
   };
 };
