@@ -415,26 +415,35 @@ async function checkBatch(domains){
 }
 
 /* ============================================================
-   MUAT INFO TRUSTPOSITIF
+   MUAT INFO TRUSTPOSITIF — dengan timeout supaya tidak stuck
    ============================================================ */
 async function loadListInfo(){
-  if(!$("listInfo")) return;
-  $("listInfo").textContent = "TrustPositif: memuat…";
+  const el = $("listInfo");
+  if(!el) return;
+  el.textContent = "TrustPositif: memuat…";
+
+  const timeout = new Promise((_, reject) =>
+    setTimeout(() => reject(new Error("timeout")), 30000)
+  );
+
   try {
-    const res = await fetch(API_URL, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ domains: [] })
-    });
+    const res = await Promise.race([
+      fetch(API_URL, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ domains: [] })
+      }),
+      timeout
+    ]);
     if(!res.ok) throw new Error("HTTP " + res.status);
     const data = await res.json();
     if(data.listLoaded){
-      $("listInfo").textContent = `TrustPositif: ${(data.listSize||0).toLocaleString()} domain`;
+      el.textContent = `TrustPositif: ${(data.listSize||0).toLocaleString()} domain`;
     } else {
-      $("listInfo").textContent = "TrustPositif: gagal dimuat";
+      el.textContent = "TrustPositif: gagal dimuat";
     }
   } catch(e){
-    $("listInfo").textContent = "TrustPositif: gagal dimuat";
+    el.textContent = "TrustPositif: gagal dimuat";
   }
 }
 
@@ -452,7 +461,6 @@ async function runCheck(){
   state.safe = 0; state.unknown = 0; state.errors = 0;
   saveResults();
 
-  // reset UI
   $("tbody").innerHTML = "";
   updateStats();
   updateBlockedList();
@@ -647,4 +655,68 @@ function attachEvents(){
     toggleHandler(e);
   });
 
-  const copyBlocked = $("copy
+  const copyBlocked = $("copyBlockedBtn");
+  if(copyBlocked){
+    copyBlocked.addEventListener("click", () => {
+      const blockedDomains = Object.entries(state.results)
+        .filter(([_, r]) => r.status === "blocked")
+        .map(([d]) => d)
+        .sort();
+      if(blockedDomains.length === 0) return;
+      const text = blockedDomains.join("\n");
+      if(navigator.clipboard && navigator.clipboard.writeText){
+        navigator.clipboard.writeText(text).then(()=>{
+          log(`📋 ${blockedDomains.length} domain blokir disalin ke clipboard.`, "#22c55e");
+        }).catch(()=>{ log("Gagal menyalin.", "#ef4444"); });
+      } else {
+        const ta = document.createElement("textarea");
+        ta.value = text; document.body.appendChild(ta); ta.select();
+        document.execCommand("copy"); ta.remove();
+        log(`📋 ${blockedDomains.length} domain blokir disalin.`, "#22c55e");
+      }
+    });
+  }
+}
+
+function downloadFile(content, name, mime){
+  const blob = new Blob([content], {type:mime});
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = name;
+  a.click();
+  setTimeout(()=>URL.revokeObjectURL(a.href), 1000);
+}
+
+/* ============================================================
+   INIT
+   ============================================================ */
+function init(){
+  loadDomains();
+  loadResults();
+
+  if($("domains") && state.domains.length > 0){
+    $("domains").value = state.domains.join("\n");
+  }
+
+  recalcStats();
+  updateStats();
+  renderResults();
+  updateBlockedList();
+  attachEvents();
+  loadListInfo();
+
+  const savedAuto = localStorage.getItem(AUTO_KEY) === "1";
+  if(savedAuto) setAuto(true);
+  else tickAutoInfo();
+
+  log("Siap. Tempel domain lalu klik Mulai Cek.", "#22c55e");
+}
+
+if(document.readyState === "loading"){
+  document.addEventListener("DOMContentLoaded", init);
+} else {
+  init();
+}
+</script>
+</body>
+</html>
