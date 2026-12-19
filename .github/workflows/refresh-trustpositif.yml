@@ -19,26 +19,37 @@ jobs:
       - name: Cek commit terakhir alsyundawy/TrustPositif
         id: check
         run: |
-          LATEST=$(curl -sL "https://api.github.com/repos/alsyundawy/TrustPositif/commits/main" \
-            | jq -r '.sha // empty')
-          if [ -f ".last_commit" ]; then OLD=$(cat .last_commit); else OLD=""; fi
+          LATEST=""
+          for i in 1 2 3; do
+            RESP=$(curl -sSL -m 15 \
+              -H "Authorization: Bearer ${{ secrets.GITHUB_TOKEN }}" \
+              -H "Accept: application/vnd.github+json" \
+              "https://api.github.com/repos/alsyundawy/TrustPositif/commits/main" || true)
+            LATEST=$(echo "$RESP" | jq -r '.sha // empty' 2>/dev/null || true)
+            [ -n "$LATEST" ] && break
+            echo "Retry $i..."
+            sleep 2
+          done
+          OLD=$(cat .last_commit 2>/dev/null || echo "")
           echo "latest=$LATEST"
           echo "old=$OLD"
           if [ -z "$LATEST" ]; then
-            echo "changed=false" >> $GITHUB_OUTPUT
+            echo "API gagal — fallback unduh"
+            echo "changed=true" >> $GITHUB_OUTPUT
           elif [ "$LATEST" = "$OLD" ]; then
-            echo "Repo sumber tidak berubah — skip."
+            echo "Tidak berubah — skip"
             echo "changed=false" >> $GITHUB_OUTPUT
           else
-            echo "Repo sumber berubah — akan unduh."
+            echo "Berubah — unduh"
             echo "changed=true" >> $GITHUB_OUTPUT
             echo "$LATEST" > .last_commit
           fi
 
-      - name: Auto-discover file daftar blokir (filter ketat)
+      - name: Auto-discover file daftar blokir
         if: steps.check.outputs.changed == 'true'
         run: |
-          curl -sL "https://api.github.com/repos/alsyundawy/TrustPositif/contents" \
+          curl -sSL -m 15 -H "Authorization: Bearer ${{ secrets.GITHUB_TOKEN }}" \
+            "https://api.github.com/repos/alsyundawy/TrustPositif/contents" \
             | jq -r '.[].name' \
             | grep -Ei '^(dns_domain_blacklist|doh-onlydomains|gambling-onlydomains|nsfw-onlydomains|fake-onlydomains|anti\.piracy-onlydomains)' \
             | grep -E '\.(txt|7z)$' \
@@ -47,7 +58,7 @@ jobs:
           cat file_list.txt
           echo "Total file: $(wc -l < file_list.txt)"
 
-      - name: Download & extract semua file relevan
+      - name: Download & extract
         if: steps.check.outputs.changed == 'true'
         run: |
           rm -rf tmp extracted
@@ -55,7 +66,7 @@ jobs:
           while IFS= read -r f; do
             [ -z "$f" ] && continue
             echo "=== download $f ==="
-            curl -sL -o "tmp/$f" "https://raw.githubusercontent.com/alsyundawy/TrustPositif/main/$f"
+            curl -sSL -m 120 -o "tmp/$f" "https://raw.githubusercontent.com/alsyundawy/TrustPositif/main/$f"
             case "$f" in
               *.7z)
                 echo "=== extract $f ==="
@@ -81,10 +92,9 @@ jobs:
           echo "Jumlah domain unik:"
           wc -l trustpositif.txt
 
-      - name: Bersihkan parts lama & pecah + gzip tiap part (8 MB)
+      - name: Pecah + gzip tiap part (8 MB)
         if: steps.check.outputs.changed == 'true'
         run: |
-          # hapus semua part lama (termasuk part39..part41 dari workflow v2)
           rm -rf parts
           mkdir -p parts
           split -b 8M -d --additional-suffix=.txt trustpositif.txt parts/trustpositif-part
