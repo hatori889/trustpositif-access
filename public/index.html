@@ -193,6 +193,7 @@
       <span>Progress: <b id="sPct">0%</b></span>
       <span style="color:var(--muted)">· <span id="listInfo">TrustPositif: memuat…</span></span>
     </div>
+    <div id="checkerNotice" class="warnbox" role="status" aria-live="polite" hidden></div>
     <div class="log" id="logBox" style="margin-top:12px">Siap.</div>
   </div>
 
@@ -257,6 +258,21 @@ function log(msg, color){
   logBox.appendChild(div);
   logBox.scrollTop = logBox.scrollHeight;
   if(logBox.children.length > 200) logBox.removeChild(logBox.firstChild);
+}
+
+function showCheckerNotice(message = ""){
+  const notice = $("checkerNotice");
+  if(!notice) return;
+  notice.textContent = message;
+  notice.hidden = !message;
+}
+
+function checkerAuthLabel(auth){
+  if(auth === "logged_in") return "login berhasil";
+  if(auth === "reused") return "sesi login digunakan kembali";
+  if(auth === "relogged_in") return "login ulang berhasil";
+  if(auth === "failed") return "login gagal";
+  return "kredensial belum dikonfigurasi";
 }
 
 function normalizeDomain(line){
@@ -581,6 +597,7 @@ async function runCheck(){
   $("tbody").innerHTML = "";
   updateStats();
   updateBlockedList();
+  showCheckerNotice();
 
   updateStartButton();
   if($("stopBtn"))  $("stopBtn").disabled  = false;
@@ -593,12 +610,33 @@ async function runCheck(){
   }
 
   log(`Memulai: ${state.domains.length} domain → ${chunks.length} batch (${batchSize}/batch)`, "#38bdf8");
+  let checkerStatusLogged = false;
+  let checkerOutageShown = false;
 
   for(const chunk of chunks){
     if(state.stopFlag) break;
     try{
       const data = await checkBatch(chunk);
       const results = data.results || {};
+      if(data.checkerOutage){
+        const message = "Pemberitahuan dari BOTITSMB Kominfo sedang gangguan, silakan coba lagi nanti.";
+        showCheckerNotice(message);
+        if(!checkerOutageShown){
+          log(`${message} (${checkerAuthLabel(data.checkerAuth)}).`, "#f59e0b");
+        }
+        checkerOutageShown = true;
+      } else if(!checkerStatusLogged){
+        if(data.checkerStatus === "checked"){
+          log(`BOTITSMB: ${checkerAuthLabel(data.checkerAuth)}; pengecekan checker berhasil.`, "#22c55e");
+        } else if(data.checkerStatus === "login_failed"){
+          log("BOTITSMB: login gagal; melanjutkan ke database lokal dan ISP.", "#f59e0b");
+        } else if(data.checkerStatus === "not_configured"){
+          log("BOTITSMB: kredensial belum dikonfigurasi; melanjutkan ke database lokal dan ISP.", "#f59e0b");
+        } else {
+          log(`BOTITSMB: ${checkerAuthLabel(data.checkerAuth)}; checker tidak tersedia, melanjutkan ke database lokal dan ISP.`, "#f59e0b");
+        }
+        checkerStatusLogged = true;
+      }
       if(data.listLoaded !== undefined && $("listInfo")){
         $("listInfo").textContent = data.checkerUsed
           ? "Pengecekan: TrustPositif checker eksternal"
@@ -743,6 +781,7 @@ function attachEvents(){
       updateStats();
       renderResults();
       updateBlockedList();
+      showCheckerNotice();
       if($("progressBar")) $("progressBar").style.width = "0%";
       log("🔄 Daftar domain dan hasil di-reset.", "#f59e0b");
     });
