@@ -600,7 +600,7 @@ export const handler = async (event) => {
     if (checkerResult) results[domain] = checkerResult;
   }
   const queue = [...remainingDomains];
-  const workers = Array.from({ length: Math.min(20, queue.length) }, async () => {
+  const workers = Array.from({ length: Math.min(10, queue.length) }, async () => {
     while (queue.length) {
       const d = queue.shift();
       results[d] = await checkOne(d, tpSet);

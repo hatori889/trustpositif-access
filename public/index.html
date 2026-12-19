@@ -142,12 +142,7 @@
       <div id="blockedList" class="blocked-list"></div>
     </div>
 
-    <div class="row" style="margin-top:14px">
-      <div>
-        <label>Batch per request</label>
-        <input type="number" id="batch" value="100" min="1" max="100">
-      </div>
-    </div>
+    <div class="hint">Maksimal 100 domain dikirim sekaligus ke checker dan database. Jika lebih, daftar dibagi per 100. Pengecekan ISP berjalan maksimal 10 domain sekaligus.</div>
 
     <div class="flexbtns">
       <button id="startBtn">▶️ Mulai Cek</button>
@@ -621,7 +616,7 @@ async function runCheck(){
   if($("stopBtn"))  $("stopBtn").disabled  = false;
   if($("clearAllBtn")) $("clearAllBtn").disabled = true;
 
-  const batchSize = Math.max(1, Math.min(100, parseInt($("batch").value)||10));
+  const batchSize = 100;
   const chunks = [];
   for(let i=0; i<state.domains.length; i+=batchSize){
     chunks.push(state.domains.slice(i, i+batchSize));
