@@ -1,5 +1,6 @@
 // Netlify Function: cek domain diblokir — TrustPositif (exact match) lalu DNS multi-ISP
 // + cache TrustPositif dari GitHub raw repo Anda (parts/trustpositif-partXX.txt.gz)
+// + untuk domain tidak listed: kueri 5 ISP paralel (IndiHome, Telkomsel, Biznet, First Media, MyRepublic)
 // Endpoint: POST /api/check-nawala
 
 import dgram from "node:dgram";
@@ -67,7 +68,6 @@ async function loadTrustPositif() {
   const all = new Set();
   const okSources = [];
 
-  // 1) Baca part00.txt.gz, part01.txt.gz, ... sampai 404
   for (let i = 0; i <= 60; i++) {
     const num = String(i).padStart(2, "0");
     const url = `${GITHUB_PART_BASE}${num}.txt.gz`;
@@ -84,12 +84,9 @@ async function loadTrustPositif() {
       const before = all.size;
       parseDomainList(text, all);
       okSources.push(`part${num} (+${all.size - before})`);
-    } catch (e) {
-      break;
-    }
+    } catch (e) { break; }
   }
 
-  // 2) Fallback 5 file alsyundawy
   if (all.size === 0) {
     for (const url of TRUSTPOSITIF_FALLBACK_URLS) {
       try {
@@ -211,7 +208,7 @@ function parseDnsResponse(buf) {
   return { rcode, answers, edns };
 }
 
-function queryUdp(domain, type, resolver, timeout = 3500) {
+function queryUdp(domain, type, resolver, timeout = 2500) {
   return new Promise((resolve) => {
     const sock = dgram.createSocket("udp4");
     const query = buildDnsQuery(domain, type);
@@ -234,12 +231,12 @@ function queryUdp(domain, type, resolver, timeout = 3500) {
   });
 }
 
-async function queryUdpRetry(domain, type, resolver, timeout = 3500, retries = 1) {
+async function queryUdpRetry(domain, type, resolver, timeout = 2500, retries = 0) {
   let last = null;
   for (let i = 0; i <= retries; i++) {
     last = await queryUdp(domain, type, resolver, timeout);
     if (!last.error) return last;
-    if (i < retries) await new Promise(r => setTimeout(r, 250));
+    if (i < retries) await new Promise(r => setTimeout(r, 200));
   }
   return last;
 }
@@ -251,7 +248,7 @@ async function queryDoh(domain, type = 1) {
   const url = `${GOOGLE_DOH}?name=${encodeURIComponent(domain)}&type=${type}`;
   const res = await fetch(url, {
     headers: { Accept: "application/dns-json" },
-    signal: AbortSignal.timeout(3500),
+    signal: AbortSignal.timeout(2500),
   });
   if (!res.ok) throw new Error("DoH HTTP " + res.status);
   return await res.json();
@@ -297,7 +294,6 @@ async function checkOne(domain, tpSet) {
       })
     );
 
-    // Cari blokir dari resolver mana pun (prioritas IndiHome)
     let blockHit = null;
     const indiResult = udpResults.find(u => u.resolver === "IndiHome");
     if (indiResult) {
@@ -312,7 +308,6 @@ async function checkOne(domain, tpSet) {
     }
     const dnsBlocked = !!blockHit;
 
-    // 1) listed + DNS blokir → blocked
     if (listed && dnsBlocked) {
       return {
         status: "blocked",
@@ -322,7 +317,6 @@ async function checkOne(domain, tpSet) {
       };
     }
 
-    // 2) listed + DNS tidak blokir → listed (terdaftar saja, belum diterapkan)
     if (listed && !dnsBlocked) {
       return {
         status: "listed",
@@ -332,7 +326,6 @@ async function checkOne(domain, tpSet) {
       };
     }
 
-    // 3) tidak listed + DNS blokir → blocked
     if (!listed && dnsBlocked) {
       return {
         status: "blocked",
@@ -342,7 +335,6 @@ async function checkOne(domain, tpSet) {
       };
     }
 
-    // 4) tidak listed + DNS tidak blokir → cek A record / Google DoH
     let someIP = null, someResolver = null;
     for (const { resolver, resp } of udpResults) {
       if (resp.error) continue;
@@ -356,7 +348,6 @@ async function checkOne(domain, tpSet) {
       return { status: "safe", detail: `${someResolver}: A → ${someIP}`, listed: false, dns: false };
     }
 
-    // Cek Google DoH
     let googleHasA = false, googleIP = null, googleRcode = null;
     try {
       const doh = await queryDoh(domain, 1);
