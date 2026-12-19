@@ -1,6 +1,5 @@
-// Netlify Function: cek domain diblokir — TrustPositif dulu, lalu DNS multi-ISP
+// Netlify Function: cek domain diblokir — TrustPositif (exact match) lalu DNS multi-ISP
 // + cache TrustPositif dari GitHub raw repo Anda (parts/trustpositif-partXX.txt.gz)
-// + lista → langsung blocked tanpa kueri DNS (cepat + akurat)
 // Endpoint: POST /api/check-nawala
 
 import dgram from "node:dgram";
@@ -107,14 +106,12 @@ async function loadTrustPositif() {
   return all;
 }
 
+/* ============================================================
+   EXACT MATCH — cek domain persis, BUKAN parent
+   ============================================================ */
 function isListedInTrustPositif(domain, set) {
   if (!set || set.size === 0) return false;
-  const parts = domain.split(".");
-  for (let i = 0; i < parts.length - 1; i++) {
-    const candidate = parts.slice(i).join(".");
-    if (set.has(candidate)) return true;
-  }
-  return false;
+  return set.has(domain);
 }
 
 /* ============================================================
@@ -286,23 +283,13 @@ function detectBlockFromUdp(resp) {
 }
 
 /* ============================================================
-   checkOne — LIST DULU, lalu DNS
+   checkOne — exact match + DNS
    ============================================================ */
 async function checkOne(domain, tpSet) {
   try {
     const listed = isListedInTrustPositif(domain, tpSet);
 
-    // 1) LISTED → langsung blocked (tanpa DNS)
-    if (listed) {
-      return {
-        status: "blocked",
-        detail: "Terdaftar di TrustPositif (daftar resmi Komdigi)",
-        listed: true,
-        dns: true,
-      };
-    }
-
-    // 2) Tidak listed → kueri DNS multi-ISP
+    // Kueri DNS multi-ISP
     const udpResults = await Promise.all(
       ISP_RESOLVERS.map(async (r) => {
         const resp = await queryUdpRetry(domain, 1, r.ip);
@@ -310,7 +297,7 @@ async function checkOne(domain, tpSet) {
       })
     );
 
-    // 2a) Cari blokir dari resolver mana pun (prioritas IndiHome)
+    // Cari blokir dari resolver mana pun (prioritas IndiHome)
     let blockHit = null;
     const indiResult = udpResults.find(u => u.resolver === "IndiHome");
     if (indiResult) {
@@ -323,16 +310,39 @@ async function checkOne(domain, tpSet) {
         if (b) { blockHit = { ...b, resolver }; break; }
       }
     }
-    if (blockHit) {
+    const dnsBlocked = !!blockHit;
+
+    // 1) listed + DNS blokir → blocked
+    if (listed && dnsBlocked) {
       return {
         status: "blocked",
-        detail: `${blockHit.resolver}: ${blockHit.detail}`,
+        detail: "Diblokir (" + blockHit.resolver + ": " + blockHit.detail + ")",
+        listed: true,
+        dns: true,
+      };
+    }
+
+    // 2) listed + DNS tidak blokir → listed (terdaftar saja, belum diterapkan)
+    if (listed && !dnsBlocked) {
+      return {
+        status: "listed",
+        detail: "Terdaftar TrustPositif · belum diblokir di " + (indiResult?.resolver || "ISP"),
+        listed: true,
+        dns: false,
+      };
+    }
+
+    // 3) tidak listed + DNS blokir → blocked
+    if (!listed && dnsBlocked) {
+      return {
+        status: "blocked",
+        detail: blockHit.resolver + ": " + blockHit.detail,
         listed: false,
         dns: true,
       };
     }
 
-    // 2b) Cari A record dari ISP mana pun
+    // 4) tidak listed + DNS tidak blokir → cek A record / Google DoH
     let someIP = null, someResolver = null;
     for (const { resolver, resp } of udpResults) {
       if (resp.error) continue;
@@ -341,11 +351,12 @@ async function checkOne(domain, tpSet) {
       }
       if (someIP) break;
     }
+
     if (someIP) {
       return { status: "safe", detail: `${someResolver}: A → ${someIP}`, listed: false, dns: false };
     }
 
-    // 2c) Semua ISP gagal menjawab A → cek Google DoH
+    // Cek Google DoH
     let googleHasA = false, googleIP = null, googleRcode = null;
     try {
       const doh = await queryDoh(domain, 1);
@@ -362,12 +373,11 @@ async function checkOne(domain, tpSet) {
       return { status: "not_found", detail: "Domain tidak ada (NXDOMAIN)", listed: false, dns: false };
     }
 
-    // 2d) Semua ISP timeout total & Google tidak kasih A → unknown (bukan error)
     const allTimeout = udpResults.every(u => u.resp.error);
     if (allTimeout) {
       return {
         status: "unknown",
-        detail: "Semua ISP timeout & Google tidak memberi A (tidak dapat ditentukan)",
+        detail: "Semua ISP timeout & Google tidak memberi A",
         listed: false,
         dns: false,
       };
@@ -375,7 +385,6 @@ async function checkOne(domain, tpSet) {
 
     return { status: "not_found", detail: "Domain tidak ada (tidak ada A/CNAME)", listed: false, dns: false };
   } catch (e) {
-    // Error jaringan murni → unknown (bukan error) supaya tidak dihitung Error di UI
     return { status: "unknown", detail: "Error: " + String(e.message).slice(0, 100), listed: false, dns: false };
   }
 }
