@@ -21,6 +21,11 @@ const ISP_RESOLVERS = [
 const GOOGLE_DOH = "https://dns.google/resolve";
 const TRUSTPOSITIF_CHECKER_URL = "https://trustpositif.smbgroup.io";
 const TRUSTPOSITIF_CHECKER_TIMEOUT_MS = 5000;
+const REJECTED_CHECKER_SESSION_STATUSES = new Set([301, 302, 303, 307, 308, 401, 403]);
+
+// Netlify can cold-start functions, so this cache lasts for the lifetime of a warm instance.
+let cachedCheckerSession = null;
+let checkerLoginInFlight = null;
 
 const BLOCK_IPS = new Set([
   "36.86.63.185",
@@ -267,6 +272,57 @@ function getCookieHeader(response) {
     .join("; ");
 }
 
+async function loginToChecker(email, password, signal) {
+  const loginResponse = await fetch(`${TRUSTPOSITIF_CHECKER_URL}/login`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Accept: "application/json" },
+    body: JSON.stringify({ email, password }),
+    redirect: "manual",
+    signal,
+  });
+  if (!loginResponse.ok) {
+    throw new Error(`login HTTP ${loginResponse.status}`);
+  }
+
+  const loginData = await loginResponse.json();
+  if (!loginData?.status) {
+    throw new Error("checker login was rejected");
+  }
+
+  console.info("[check-nawala] checker login successful; session cached in this function instance");
+  return { cookies: getCookieHeader(loginResponse) };
+}
+
+async function getCheckerSession(email, password, signal) {
+  if (cachedCheckerSession) return cachedCheckerSession;
+  if (!checkerLoginInFlight) {
+    checkerLoginInFlight = loginToChecker(email, password, signal);
+  }
+  try {
+    cachedCheckerSession = await checkerLoginInFlight;
+    return cachedCheckerSession;
+  } finally {
+    checkerLoginInFlight = null;
+  }
+}
+
+async function requestChecker(domains, cookies, signal) {
+  return fetch(
+    `${TRUSTPOSITIF_CHECKER_URL}/Rest_server/getrecordsname_home`,
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/x-www-form-urlencoded",
+        Accept: "application/json",
+        ...(cookies ? { Cookie: cookies } : {}),
+      },
+      body: new URLSearchParams({ name: domains.join("%0A") }),
+      redirect: "manual",
+      signal,
+    }
+  );
+}
+
 async function checkTrustPositifChecker(domains) {
   const email = process.env.TRUSTPOSITIF_EMAIL;
   const password = process.env.TRUSTPOSITIF_PASSWORD;
@@ -277,37 +333,14 @@ async function checkTrustPositifChecker(domains) {
 
   try {
     const signal = AbortSignal.timeout(TRUSTPOSITIF_CHECKER_TIMEOUT_MS);
-    const loginResponse = await fetch(`${TRUSTPOSITIF_CHECKER_URL}/login`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Accept: "application/json" },
-      body: JSON.stringify({ email, password }),
-      redirect: "manual",
-      signal,
-    });
-    if (!loginResponse.ok) {
-      throw new Error(`login HTTP ${loginResponse.status}`);
+    let session = await getCheckerSession(email, password, signal);
+    let response = await requestChecker(domains, session.cookies, signal);
+    if (REJECTED_CHECKER_SESSION_STATUSES.has(response.status)) {
+      cachedCheckerSession = null;
+      console.info(`[check-nawala] checker session rejected (${response.status}); logging in again`);
+      session = await getCheckerSession(email, password, signal);
+      response = await requestChecker(domains, session.cookies, signal);
     }
-
-    const loginData = await loginResponse.json();
-    if (!loginData?.status) {
-      throw new Error("checker login was rejected");
-    }
-
-    const cookies = getCookieHeader(loginResponse);
-    const response = await fetch(
-      `${TRUSTPOSITIF_CHECKER_URL}/Rest_server/getrecordsname_home`,
-      {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/x-www-form-urlencoded",
-          Accept: "application/json",
-          ...(cookies ? { Cookie: cookies } : {}),
-        },
-        body: new URLSearchParams({ name: domains.join("%0A") }),
-        redirect: "manual",
-        signal,
-      }
-    );
     if (!response.ok) {
       throw new Error(`checker HTTP ${response.status}`);
     }

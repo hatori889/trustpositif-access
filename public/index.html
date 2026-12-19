@@ -153,7 +153,7 @@
       <button id="startBtn">▶️ Mulai Cek</button>
       <button id="stopBtn" class="danger" disabled>⏹️ Stop</button>
       <button id="csvBtn" class="ghost">⬇️ Ekspor CSV</button>
-      <button id="clearAllBtn" class="danger">🗑️ Hapus Semua</button>
+      <button id="clearAllBtn" class="danger">🔄 Reset</button>
     </div>
 
     <div class="warnbox">
@@ -223,6 +223,8 @@ const RESULT_KEY   = "nawala_results_udp";
 const AUTO_KEY     = "nawala_auto_on";
 const AUTO_MINUTES = 10;
 const API_URL      = "/api/check-nawala";
+const CHECK_COOLDOWN_MS = 10 * 1000;
+const CHECK_COOLDOWN_KEY = "nawala_check_cooldown_until";
 
 /* ============================================================
    STATE
@@ -235,6 +237,8 @@ const state = {
   autoOn: false,
   autoTimer: null,
   nextAuto: null,
+  nextCheckAt: Number(localStorage.getItem(CHECK_COOLDOWN_KEY)) || 0,
+  checkCooldownTimer: null,
   done: 0, blocked: 0, listed: 0, safe: 0, unknown: 0, errors: 0
 };
 
@@ -499,6 +503,34 @@ async function checkBatch(domains){
   return await res.json();
 }
 
+function updateStartButton(){
+  const button = $("startBtn");
+  if(!button) return;
+
+  const remainingMs = Math.max(0, state.nextCheckAt - Date.now());
+  const remainingSeconds = Math.ceil(remainingMs / 1000);
+  button.disabled = state.running || remainingMs > 0;
+  button.textContent = state.running
+    ? "⏳ Sedang mengecek..."
+    : remainingSeconds > 0
+    ? `Tunggu (${remainingSeconds}s)`
+    : "▶️ Mulai Cek";
+
+  if(remainingMs === 0 && state.checkCooldownTimer){
+    clearInterval(state.checkCooldownTimer);
+    state.checkCooldownTimer = null;
+    localStorage.removeItem(CHECK_COOLDOWN_KEY);
+  }
+}
+
+function startCheckCooldown(){
+  state.nextCheckAt = Date.now() + CHECK_COOLDOWN_MS;
+  localStorage.setItem(CHECK_COOLDOWN_KEY, String(state.nextCheckAt));
+  if(state.checkCooldownTimer) clearInterval(state.checkCooldownTimer);
+  updateStartButton();
+  state.checkCooldownTimer = setInterval(updateStartButton, 250);
+}
+
 /* ============================================================
    MUAT INFO TRUSTPOSITIF — dengan timeout supaya tidak stuck
    ============================================================ */
@@ -550,8 +582,9 @@ async function runCheck(){
   updateStats();
   updateBlockedList();
 
-  if($("startBtn")) $("startBtn").disabled = true;
+  updateStartButton();
   if($("stopBtn"))  $("stopBtn").disabled  = false;
+  if($("clearAllBtn")) $("clearAllBtn").disabled = true;
 
   const batchSize = Math.max(1, Math.min(100, parseInt($("batch").value)||10));
   const chunks = [];
@@ -590,8 +623,9 @@ async function runCheck(){
   }
 
   state.running = false;
-  if($("startBtn")) $("startBtn").disabled = false;
+  updateStartButton();
   if($("stopBtn"))  $("stopBtn").disabled  = true;
+  if($("clearAllBtn")) $("clearAllBtn").disabled = false;
   updateStats();
   log(`✅ Selesai. ${Object.keys(state.results).length} domain diproses.`, "#22c55e");
   notifyBlockedDomains();
@@ -678,11 +712,13 @@ function attachEvents(){
 
   if(startBtn){
     startBtn.addEventListener("click", () => {
+      if(state.running || Date.now() < state.nextCheckAt) return;
       const parsed = parseDomains($("domains").value);
       if(parsed.length === 0){ log("Tidak ada domain valid.", "#f59e0b"); return; }
       state.domains = parsed;
       saveDomains();
       updateStats();
+      startCheckCooldown();
       runCheck();
     });
   }
@@ -696,7 +732,7 @@ function attachEvents(){
 
   if(clearBtn){
     clearBtn.addEventListener("click", () => {
-      if(!confirm("Hapus SEMUA daftar domain dan hasil?")) return;
+      if(state.running) return;
       state.domains = [];
       state.results = {};
       state.done = 0; state.blocked = 0; state.listed = 0;
@@ -708,7 +744,7 @@ function attachEvents(){
       renderResults();
       updateBlockedList();
       if($("progressBar")) $("progressBar").style.width = "0%";
-      log("🗑️ Semua daftar & hasil dihapus.", "#ef4444");
+      log("🔄 Daftar domain dan hasil di-reset.", "#f59e0b");
     });
   }
 
@@ -796,6 +832,10 @@ function init(){
   renderResults();
   updateBlockedList();
   attachEvents();
+  if(state.nextCheckAt > Date.now()){
+    state.checkCooldownTimer = setInterval(updateStartButton, 250);
+  }
+  updateStartButton();
   updateNotificationPermission();
   loadListInfo();
 
