@@ -170,7 +170,7 @@
     <h2>🔔 Notifikasi desktop</h2>
     <button type="button" id="notificationBtn">Aktifkan notifikasi desktop</button>
     <div class="hint" id="notificationInfo" aria-live="polite">
-      Izinkan notifikasi agar PC memberi tahu saat link terblokir ditemukan atau Kominfo gangguan.
+      Izinkan notifikasi agar PC memberi tahu saat link terdaftar/terblokir ditemukan atau Kominfo gangguan.
     </div>
   </div>
 
@@ -456,7 +456,7 @@ function updateNotificationPermission(){
       button.disabled = true;
       break;
     default:
-      info.textContent = "Klik tombol untuk mengizinkan notifikasi saat link terblokir ditemukan atau Kominfo gangguan.";
+      info.textContent = "Klik tombol untuk mengizinkan notifikasi saat link terdaftar/terblokir ditemukan atau Kominfo gangguan.";
       button.textContent = "Aktifkan notifikasi desktop";
       button.disabled = false;
   }
@@ -481,23 +481,51 @@ async function requestNotificationPermission(){
   }
 }
 
-function notifyBlockedDomains(domains, source){
-  const blockedDomains = domains
-    .filter(domain => state.results[domain]?.status === "blocked")
-    .sort();
-  if(blockedDomains.length === 0) return;
+function notifyFoundDomains(domains, source, description = "terblokir"){
+  const foundDomains = domains.sort();
+  if(foundDomains.length === 0) return;
 
-  const examples = blockedDomains.slice(0, 3).join(", ");
-  const remaining = blockedDomains.length - 3;
-  const body = `${blockedDomains.length} link terblokir ditemukan ${source}: ${examples}` +
+  const examples = foundDomains.slice(0, 3).join(", ");
+  const remaining = foundDomains.length - 3;
+  const body = `${foundDomains.length} link ${description} ditemukan dari ${source}: ${examples}` +
     (remaining > 0 ? ` dan ${remaining} lainnya.` : ".");
   log(`🔔 ${body}`, "#ef4444");
   if(!("Notification" in window) || Notification.permission !== "granted") return;
 
   try{
-    new Notification("Pemberitahuan link terblokir", { body });
+    new Notification(`Pemberitahuan dari ${source}`, { body });
   }catch(e){
     log(`Gagal menampilkan notifikasi desktop: ${e.message}`, "#ef4444");
+  }
+}
+
+function notifyCheckerResults(domains){
+  notifyFoundDomains(
+    domains.filter(domain => state.results[domain]?.status === "blocked"),
+    "BOTITSMB"
+  );
+}
+
+function notifyDatabaseAndIspResults(domains){
+  const databaseDomains = [];
+  const ispDomains = new Map();
+
+  for(const domain of domains){
+    const result = state.results[domain];
+    if(result?.status === "listed"){
+      databaseDomains.push(domain);
+    } else if(result?.status === "blocked" && result.dns){
+      const match = result.detail.match(/(?:Diblokir\s*\()?\s*([^(:]+):/i);
+      const resolver = match?.[1]?.trim();
+      const source = resolver ? `ISP ${resolver.toUpperCase()}` : "ISP";
+      if(!ispDomains.has(source)) ispDomains.set(source, []);
+      ispDomains.get(source).push(domain);
+    }
+  }
+
+  notifyFoundDomains(databaseDomains, "DATABASE KOMINFO", "terdaftar");
+  for(const [source, foundDomains] of ispDomains){
+    notifyFoundDomains(foundDomains, source);
   }
 }
 
@@ -660,7 +688,7 @@ async function runCheck(){
       const checkedDomains = chunk.filter(domain => results[domain]);
       if(checkedDomains.length){
         recordBatchResults(checkedDomains, results);
-        notifyBlockedDomains(checkedDomains, "dari TrustPositif checker");
+        notifyCheckerResults(checkedDomains);
       }
       fallbackDomains.push(...chunk.filter(domain => !results[domain]));
       log(`TrustPositif checker selesai: ${checkedDomains.length}/${chunk.length} hasil.`, "#22c55e");
@@ -682,7 +710,7 @@ async function runCheck(){
           : "TrustPositif: gagal dimuat";
       }
       recordBatchResults(chunk, results);
-      notifyBlockedDomains(chunk, "dari pengecekan ISP");
+      notifyDatabaseAndIspResults(chunk);
       log(`Database + ISP selesai: ${chunk.length} domain.`, "#22c55e");
     }catch(e){
       log(`Batch database + ISP gagal: ${e.message}`, "#ef4444");
