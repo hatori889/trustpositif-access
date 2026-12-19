@@ -45,15 +45,24 @@ jobs:
             echo "$LATEST" > .last_commit
           fi
 
-      - name: Auto-discover file daftar blokir
+      - name: Auto-discover file (versi terbaru vN + 5 txt)
         if: steps.check.outputs.changed == 'true'
         run: |
           curl -sSL -m 15 -H "Authorization: Bearer ${{ secrets.GITHUB_TOKEN }}" \
             "https://api.github.com/repos/alsyundawy/TrustPositif/contents" \
-            | jq -r '.[].name' \
-            | grep -Ei '^(dns_domain_blacklist|doh-onlydomains|gambling-onlydomains|nsfw-onlydomains|fake-onlydomains|anti\.piracy-onlydomains)' \
-            | grep -E '\.(txt|7z)$' \
-            | sort -u > file_list.txt
+            | jq -r '.[].name' > all_files.txt
+
+          # cari versi tertinggi dns_domain_blacklist_complete_vN
+          LATEST_V=$(grep -Ei '^dns_domain_blacklist_complete_v[0-9]+\.txt\.7z$' all_files.txt \
+            | sort -V | tail -1)
+          echo "Versi terbaru: $LATEST_V"
+
+          : > file_list.txt
+          [ -n "$LATEST_V" ] && echo "$LATEST_V" >> file_list.txt
+          for f in doh-onlydomains.txt gambling-onlydomains.txt nsfw-onlydomains.txt fake-onlydomains.txt anti.piracy-onlydomains.txt; do
+            grep -Fx "$f" all_files.txt >> file_list.txt 2>/dev/null || true
+          done
+
           echo "=== File yang akan diunduh ==="
           cat file_list.txt
           echo "Total file: $(wc -l < file_list.txt)"
@@ -92,9 +101,10 @@ jobs:
           echo "Jumlah domain unik:"
           wc -l trustpositif.txt
 
-      - name: Pecah + gzip tiap part (8 MB)
+      - name: Pecah + gzip tiap part (8 MB) — buang part lama
         if: steps.check.outputs.changed == 'true'
         run: |
+          # buang part lama dulu supaya tidak numpuk
           rm -rf parts
           mkdir -p parts
           split -b 8M -d --additional-suffix=.txt trustpositif.txt parts/trustpositif-part
@@ -110,6 +120,7 @@ jobs:
         run: |
           git config user.name "github-actions"
           git config user.email "actions@github.com"
+          # hapus part lama di Git (kalau ada part yang tidak dipakai lagi)
           git add -A
           git commit -m "Update TrustPositif parts (auto)" || echo "Tidak ada perubahan"
           git push || echo "Tidak ada perubahan untuk di-push"
