@@ -142,12 +142,7 @@
       <div id="blockedList" class="blocked-list"></div>
     </div>
 
-    <div class="row" style="margin-top:14px">
-      <div>
-        <label>Batch per request</label>
-        <input type="number" id="batch" value="10" min="1" max="100">
-      </div>
-    </div>
+    <div class="hint">Maksimal 100 domain dikirim sekaligus ke checker dan database. Jika lebih, daftar dibagi per 100. Pengecekan ISP berjalan maksimal 10 domain sekaligus.</div>
 
     <div class="flexbtns">
       <button id="startBtn">▶️ Mulai Cek</button>
@@ -175,7 +170,7 @@
     <h2>🔔 Notifikasi desktop</h2>
     <button type="button" id="notificationBtn">Aktifkan notifikasi desktop</button>
     <div class="hint" id="notificationInfo" aria-live="polite">
-      Izinkan notifikasi agar PC memberi tahu saat link terblokir ditemukan.
+      Izinkan notifikasi agar PC memberi tahu saat link terblokir ditemukan atau Kominfo gangguan.
     </div>
   </div>
 
@@ -460,7 +455,7 @@ function updateNotificationPermission(){
       button.disabled = true;
       break;
     default:
-      info.textContent = "Klik tombol untuk mengizinkan notifikasi saat link terblokir ditemukan.";
+      info.textContent = "Klik tombol untuk mengizinkan notifikasi saat link terblokir ditemukan atau Kominfo gangguan.";
       button.textContent = "Aktifkan notifikasi desktop";
       button.disabled = false;
   }
@@ -506,14 +501,32 @@ function notifyBlockedDomains(){
   }
 }
 
+function notifyCheckerOutage(){
+  if(!("Notification" in window) || Notification.permission !== "granted"){
+    const info = $("notificationInfo");
+    if(info && "Notification" in window && Notification.permission !== "denied"){
+      info.textContent = "Klik Aktifkan notifikasi desktop agar PC memberi tahu saat Kominfo gangguan.";
+    }
+    return;
+  }
+
+  try{
+    new Notification("Pemberitahuan dari BOTITSMB", {
+      body: "Kominfo sedang gangguan, silakan coba lagi nanti."
+    });
+  }catch(e){
+    log(`Gagal menampilkan notifikasi gangguan Kominfo: ${e.message}`, "#ef4444");
+  }
+}
+
 /* ============================================================
    PANGGIL BACKEND
    ============================================================ */
-async function checkBatch(domains){
+async function checkBatch(domains, skipChecker = false){
   const res = await fetch(API_URL, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ domains })
+    body: JSON.stringify({ domains, skipChecker })
   });
   if(!res.ok) throw new Error("HTTP " + res.status);
   return await res.json();
@@ -603,7 +616,7 @@ async function runCheck(){
   if($("stopBtn"))  $("stopBtn").disabled  = false;
   if($("clearAllBtn")) $("clearAllBtn").disabled = true;
 
-  const batchSize = Math.max(1, Math.min(100, parseInt($("batch").value)||10));
+  const batchSize = 100;
   const chunks = [];
   for(let i=0; i<state.domains.length; i+=batchSize){
     chunks.push(state.domains.slice(i, i+batchSize));
@@ -612,19 +625,22 @@ async function runCheck(){
   log(`Memulai: ${state.domains.length} domain → ${chunks.length} batch (${batchSize}/batch)`, "#38bdf8");
   let checkerStatusLogged = false;
   let checkerOutageShown = false;
+  let skipCheckerForRun = false;
 
   for(const chunk of chunks){
     if(state.stopFlag) break;
     try{
-      const data = await checkBatch(chunk);
+      const data = await checkBatch(chunk, skipCheckerForRun);
       const results = data.results || {};
       if(data.checkerOutage){
         const message = "Pemberitahuan dari BOTITSMB Kominfo sedang gangguan, silakan coba lagi nanti.";
         showCheckerNotice(message);
         if(!checkerOutageShown){
           log(`${message} (${checkerAuthLabel(data.checkerAuth)}).`, "#f59e0b");
+          notifyCheckerOutage();
         }
         checkerOutageShown = true;
+        skipCheckerForRun = true;
       } else if(!checkerStatusLogged){
         if(data.checkerStatus === "checked"){
           log(`BOTITSMB: ${checkerAuthLabel(data.checkerAuth)}; pengecekan checker berhasil.`, "#22c55e");
