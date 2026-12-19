@@ -588,6 +588,28 @@ export const handler = async (event) => {
       outage: true,
     }
     : await checkTrustPositifChecker(domains);
+  if (body.checkerOnly === true) {
+    return {
+      statusCode: 200,
+      headers: {
+        "Content-Type": "application/json",
+        "Access-Control-Allow-Origin": "*",
+      },
+      body: JSON.stringify({
+        results: Object.fromEntries(
+          domains.flatMap((domain) => {
+            const result = checker.results.get(domain.toLowerCase());
+            return result ? [[domain, result]] : [];
+          })
+        ),
+        checkerUsed: checker.results.size > 0,
+        checkerAuth: checker.auth,
+        checkerStatus: checker.status,
+        checkerOutage: checker.outage,
+      }),
+    };
+  }
+
   const checkerResults = checker.results;
   const remainingDomains = domains.filter(
     (domain) => !checkerResults.has(domain.toLowerCase())

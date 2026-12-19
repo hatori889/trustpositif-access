@@ -407,21 +407,22 @@ function renderResults(){
   updateBlockedList();
 }
 
-/* ============================================================
-   SIMPAN HASIL
-   ============================================================ */
-function recordResult(domain, status, detail, listed, dns){
-  state.results[domain] = {
-    status,
-    detail: (detail||"").slice(0,200),
-    listed: !!listed,
-    dns: !!dns,
-    time: new Date().toLocaleTimeString()
-  };
+function recordBatchResults(domains, results, fallbackStatus = "unknown", fallbackDetail = "tidak ada respons"){
+  for(const domain of domains){
+    const result = results[domain];
+    state.results[domain] = {
+      status: result?.status || fallbackStatus,
+      detail: (result?.detail || fallbackDetail).slice(0, 200),
+      listed: !!result?.listed,
+      dns: !!result?.dns,
+      time: new Date().toLocaleTimeString()
+    };
+  }
   recalcStats();
   saveResults();
   updateStats();
   renderResults();
+  updateBlockedList();
 }
 
 /* ============================================================
@@ -480,19 +481,18 @@ async function requestNotificationPermission(){
   }
 }
 
-function notifyBlockedDomains(){
-  if(!("Notification" in window) || Notification.permission !== "granted") return;
-
-  const blockedDomains = Object.entries(state.results)
-    .filter(([_, result]) => result.status === "blocked")
-    .map(([domain]) => domain)
+function notifyBlockedDomains(domains, source){
+  const blockedDomains = domains
+    .filter(domain => state.results[domain]?.status === "blocked")
     .sort();
   if(blockedDomains.length === 0) return;
 
   const examples = blockedDomains.slice(0, 3).join(", ");
   const remaining = blockedDomains.length - 3;
-  const body = `${blockedDomains.length} link terblokir ditemukan: ${examples}` +
+  const body = `${blockedDomains.length} link terblokir ditemukan ${source}: ${examples}` +
     (remaining > 0 ? ` dan ${remaining} lainnya.` : ".");
+  log(`🔔 ${body}`, "#ef4444");
+  if(!("Notification" in window) || Notification.permission !== "granted") return;
 
   try{
     new Notification("Pemberitahuan link terblokir", { body });
@@ -522,11 +522,11 @@ function notifyCheckerOutage(){
 /* ============================================================
    PANGGIL BACKEND
    ============================================================ */
-async function checkBatch(domains, skipChecker = false){
+async function checkBatch(domains, { skipChecker = false, checkerOnly = false } = {}){
   const res = await fetch(API_URL, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ domains, skipChecker })
+    body: JSON.stringify({ domains, skipChecker, checkerOnly })
   });
   if(!res.ok) throw new Error("HTTP " + res.status);
   return await res.json();
@@ -616,21 +616,23 @@ async function runCheck(){
   if($("stopBtn"))  $("stopBtn").disabled  = false;
   if($("clearAllBtn")) $("clearAllBtn").disabled = true;
 
-  const batchSize = 100;
-  const chunks = [];
-  for(let i=0; i<state.domains.length; i+=batchSize){
-    chunks.push(state.domains.slice(i, i+batchSize));
+  const checkerBatchSize = 100;
+  const ispBatchSize = 10;
+  const checkerChunks = [];
+  for(let i=0; i<state.domains.length; i+=checkerBatchSize){
+    checkerChunks.push(state.domains.slice(i, i+checkerBatchSize));
   }
 
-  log(`Memulai: ${state.domains.length} domain → ${chunks.length} batch (${batchSize}/batch)`, "#38bdf8");
+  log(`Memulai: ${state.domains.length} domain. Checker diprioritaskan (${checkerBatchSize}/batch), lalu database + ISP (${ispBatchSize}/batch).`, "#38bdf8");
   let checkerStatusLogged = false;
   let checkerOutageShown = false;
-  let skipCheckerForRun = false;
+  const fallbackDomains = [];
 
-  for(const chunk of chunks){
+  for(const chunk of checkerChunks){
     if(state.stopFlag) break;
     try{
-      const data = await checkBatch(chunk, skipCheckerForRun);
+      log(`Memeriksa ${chunk.length} domain di TrustPositif checker...`, "#38bdf8");
+      const data = await checkBatch(chunk, { checkerOnly: true });
       const results = data.results || {};
       if(data.checkerOutage){
         const message = "Pemberitahuan dari BOTITSMB Kominfo sedang gangguan, silakan coba lagi nanti.";
@@ -640,7 +642,6 @@ async function runCheck(){
           notifyCheckerOutage();
         }
         checkerOutageShown = true;
-        skipCheckerForRun = true;
       } else if(!checkerStatusLogged){
         if(data.checkerStatus === "checked"){
           log(`BOTITSMB: ${checkerAuthLabel(data.checkerAuth)}; pengecekan checker berhasil.`, "#22c55e");
@@ -653,26 +654,42 @@ async function runCheck(){
         }
         checkerStatusLogged = true;
       }
-      if(data.listLoaded !== undefined && $("listInfo")){
-        $("listInfo").textContent = data.checkerUsed
-          ? "Pengecekan: TrustPositif checker eksternal"
-          : data.listLoaded
+      if(data.checkerStatus === "checked" && $("listInfo")){
+        $("listInfo").textContent = "Pengecekan: TrustPositif checker eksternal";
+      }
+      const checkedDomains = chunk.filter(domain => results[domain]);
+      if(checkedDomains.length){
+        recordBatchResults(checkedDomains, results);
+        notifyBlockedDomains(checkedDomains, "dari TrustPositif checker");
+      }
+      fallbackDomains.push(...chunk.filter(domain => !results[domain]));
+      log(`TrustPositif checker selesai: ${checkedDomains.length}/${chunk.length} hasil.`, "#22c55e");
+    }catch(e){
+      log(`TrustPositif checker gagal: ${e.message}; diteruskan ke database + ISP.`, "#ef4444");
+      fallbackDomains.push(...chunk);
+    }
+  }
+
+  for(let i=0; i<fallbackDomains.length && !state.stopFlag; i+=ispBatchSize){
+    const chunk = fallbackDomains.slice(i, i+ispBatchSize);
+    try{
+      log(`Memeriksa database + ISP ${chunk.length} domain (${Math.min(i+chunk.length, fallbackDomains.length)}/${fallbackDomains.length})...`, "#38bdf8");
+      const data = await checkBatch(chunk, { skipChecker: true });
+      const results = data.results || {};
+      if(data.listLoaded !== undefined && $("listInfo") && !$("listInfo").textContent.includes("checker eksternal")){
+        $("listInfo").textContent = data.listLoaded
           ? `TrustPositif: ${(data.listSize||0).toLocaleString()} domain`
           : "TrustPositif: gagal dimuat";
       }
-      for(const d of chunk){
-        const r = results[d];
-        if(r) recordResult(d, r.status, r.detail, r.listed, r.dns);
-        else  recordResult(d, "unknown", "tidak ada respons", false, false);
-      }
-      log(`Batch selesai: ${chunk.length} domain`, "#22c55e");
+      recordBatchResults(chunk, results);
+      notifyBlockedDomains(chunk, "dari pengecekan ISP");
+      log(`Database + ISP selesai: ${chunk.length} domain.`, "#22c55e");
     }catch(e){
-      log(`Batch gagal: ${e.message}`, "#ef4444");
-      for(const d of chunk){
-        if(!state.results[d]){
-          recordResult(d, "error", e.message, false, false);
-        }
-      }
+      log(`Batch database + ISP gagal: ${e.message}`, "#ef4444");
+      const errors = Object.fromEntries(chunk.map(domain => [domain, {
+        status: "error", detail: e.message, listed: false, dns: false
+      }]));
+      recordBatchResults(chunk, errors);
     }
   }
 
@@ -682,7 +699,6 @@ async function runCheck(){
   if($("clearAllBtn")) $("clearAllBtn").disabled = false;
   updateStats();
   log(`✅ Selesai. ${Object.keys(state.results).length} domain diproses.`, "#22c55e");
-  notifyBlockedDomains();
 }
 
 /* ============================================================
