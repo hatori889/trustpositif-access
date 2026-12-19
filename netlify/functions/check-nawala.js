@@ -1,5 +1,6 @@
 // Netlify Function: cek domain diblokir via UDP DNS multi-ISP Indonesia
 // + cache TrustPositif dari GitHub raw repo Anda (parts/trustpositif-partXX.txt.gz)
+// + konservatif: jika listed + IndiHome timeout → blocked (seperti Toolnesia)
 // Endpoint: POST /api/check-nawala
 
 import dgram from "node:dgram";
@@ -67,7 +68,7 @@ async function loadTrustPositif() {
   const all = new Set();
   const okSources = [];
 
-  // 1) Baca part00.txt.gz, part01.txt.gz, ... dari GitHub raw sampai 404
+  // 1) Baca part00.txt.gz, part01.txt.gz, ... sampai 404
   for (let i = 0; i <= 60; i++) {
     const num = String(i).padStart(2, "0");
     const url = `${GITHUB_PART_BASE}${num}.txt.gz`;
@@ -285,7 +286,7 @@ function detectBlockFromUdp(resp) {
 }
 
 /* ============================================================
-   checkOne
+   checkOne — KONSERVATIF: listed + IndiHome timeout → blocked
    ============================================================ */
 async function checkOne(domain, tpSet) {
   try {
@@ -298,6 +299,7 @@ async function checkOne(domain, tpSet) {
       })
     );
 
+    // 1) Cari blokir dari resolver mana pun (prioritas IndiHome)
     let blockHit = null;
     const indiResult = udpResults.find(u => u.resolver === "IndiHome");
     if (indiResult) {
@@ -319,7 +321,22 @@ async function checkOne(domain, tpSet) {
       return { status: "blocked", detail, listed: !!listed, dns: true };
     }
 
+    // 2) Jika LISTED → cek apakah IndiHome timeout
     if (listed) {
+      const indiResp = indiResult ? indiResult.resp : null;
+      const indiTimeout = indiResp && indiResp.error;
+
+      // Jika IndiHome timeout → anggap diblokir (konservatif, seperti Toolnesia)
+      if (indiTimeout) {
+        return {
+          status: "blocked",
+          detail: "Terdaftar TrustPositif · IndiHome timeout (dianggap diblokir)",
+          listed: true,
+          dns: true,
+        };
+      }
+
+      // IndiHome menjawab — cek apakah semua ISP tidak memberi A normal
       let someIP = null, someResolver = null;
       for (const { resolver, resp } of udpResults) {
         if (resp.error) continue;
@@ -328,16 +345,26 @@ async function checkOne(domain, tpSet) {
         }
         if (someIP) break;
       }
+
+      // Jika tidak ada ISP yang kasih A → juga kemungkinan diblokir
+      if (!someIP) {
+        return {
+          status: "blocked",
+          detail: "Terdaftar TrustPositif · tidak ada ISP yang memberi A",
+          listed: true,
+          dns: true,
+        };
+      }
+
       return {
         status: "listed",
-        detail: someIP
-          ? `Terdaftar TrustPositif · ${someResolver} A → ${someIP}`
-          : "Terdaftar TrustPositif · DNS belum blokir",
+        detail: `Terdaftar TrustPositif · ${someResolver} A → ${someIP}`,
         listed: true,
         dns: false,
       };
     }
 
+    // 3) Tidak listed & tidak blocked → cek DNS normal
     let someIP = null, someResolver = null;
     for (const { resolver, resp } of udpResults) {
       if (resp.error) continue;
