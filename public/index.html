@@ -147,7 +147,7 @@
     <div class="flexbtns">
       <button id="startBtn">▶️ Mulai Cek</button>
       <button id="stopBtn" class="danger" disabled>⏹️ Stop</button>
-      <button id="csvBtn" class="ghost">⬇️ Ekspor CSV</button>
+      <button id="csvBtn" class="ghost">⬇️ Ekspor semua log CSV</button>
       <button id="clearAllBtn" class="danger">🔄 Reset</button>
     </div>
 
@@ -188,6 +188,7 @@
       <span>Progress: <b id="sPct">0%</b></span>
       <span style="color:var(--muted)">· <span id="listInfo">TrustPositif: memuat…</span></span>
     </div>
+    <div class="hint">Riwayat pengecekan disimpan di browser. CSV otomatis diunduh dan riwayat lokal dimulai ulang saat mencapai 2.000 hasil atau sekitar 1 MB.</div>
     <div id="checkerNotice" class="warnbox" role="status" aria-live="polite" hidden></div>
     <div class="log" id="logBox" style="margin-top:12px">Siap.</div>
   </div>
@@ -216,6 +217,9 @@
    ============================================================ */
 const STORAGE_KEY  = "nawala_domains_udp";
 const RESULT_KEY   = "nawala_results_udp";
+const HISTORY_KEY  = "nawala_check_history_udp";
+const HISTORY_MAX_ENTRIES = 2000;
+const HISTORY_MAX_BYTES = 1024 * 1024;
 const AUTO_KEY     = "nawala_auto_on";
 const AUTO_MINUTES = 10;
 const API_URL      = "/api/check-nawala";
@@ -228,6 +232,7 @@ const CHECK_COOLDOWN_KEY = "nawala_check_cooldown_until";
 const state = {
   domains: [],
   results: {},
+  history: [],
   running: false,
   stopFlag: false,
   autoOn: false,
@@ -295,6 +300,37 @@ function loadDomains(){
 function saveResults(){ try{ localStorage.setItem(RESULT_KEY, JSON.stringify(state.results)); }catch(e){} }
 function loadResults(){
   try{ const r = localStorage.getItem(RESULT_KEY); if(r) state.results = JSON.parse(r); }catch(e){}
+}
+function loadCheckHistory(){
+  try{
+    const stored = localStorage.getItem(HISTORY_KEY);
+    if(stored){
+      const history = JSON.parse(stored);
+      if(Array.isArray(history)) state.history = history;
+      return;
+    }
+    state.history = Object.entries(state.results).map(([domain, result]) => ({
+      domain,
+      status: result.status || "",
+      source: "Riwayat sebelumnya",
+      listed: !!result.listed,
+      dns: !!result.dns,
+      detail: result.detail || "",
+      time: result.time || ""
+    }));
+    if(state.history.length) saveCheckHistory();
+  }catch(e){
+    log(`Gagal memuat riwayat pengecekan: ${e.message}`, "#ef4444");
+  }
+}
+function saveCheckHistory(){
+  try{
+    localStorage.setItem(HISTORY_KEY, JSON.stringify(state.history));
+    return true;
+  }catch(e){
+    log(`Gagal menyimpan riwayat pengecekan: ${e.message}`, "#ef4444");
+    return false;
+  }
 }
 
 /* ============================================================
@@ -407,22 +443,81 @@ function renderResults(){
   updateBlockedList();
 }
 
-function recordBatchResults(domains, results, fallbackStatus = "unknown", fallbackDetail = "tidak ada respons"){
+function recordBatchResults(domains, results, fallbackStatus = "unknown", fallbackDetail = "tidak ada respons", source = "DATABASE KOMINFO + ISP"){
   for(const domain of domains){
     const result = results[domain];
+    const time = new Date().toLocaleTimeString();
+    const detail = (result?.detail || fallbackDetail).slice(0, 200);
+    const listed = !!result?.listed;
+    const dns = !!result?.dns;
     state.results[domain] = {
       status: result?.status || fallbackStatus,
-      detail: (result?.detail || fallbackDetail).slice(0, 200),
-      listed: !!result?.listed,
-      dns: !!result?.dns,
-      time: new Date().toLocaleTimeString()
+      detail,
+      listed,
+      dns,
+      time
     };
+    state.history.push({
+      domain,
+      status: result?.status || fallbackStatus,
+      source: getHistorySource(source, result, detail),
+      listed,
+      dns,
+      detail,
+      time: new Date().toISOString()
+    });
+  }
+  const saved = saveCheckHistory();
+  if(!saved || state.history.length >= HISTORY_MAX_ENTRIES ||
+     new Blob([JSON.stringify(state.history)]).size >= HISTORY_MAX_BYTES){
+    archiveCheckHistory();
   }
   recalcStats();
   saveResults();
   updateStats();
   renderResults();
   updateBlockedList();
+}
+
+function getHistorySource(defaultSource, result, detail){
+  if(defaultSource === "BOTITSMB") return defaultSource;
+  const match = detail.match(/(?:Diblokir\s*\()?\s*([^(:]+):(?:\s|$)/i);
+  const resolver = match?.[1]?.trim();
+  if(result?.listed && result?.dns){
+    return resolver
+      ? `DATABASE KOMINFO + ISP ${resolver.toUpperCase()}`
+      : "DATABASE KOMINFO + ISP";
+  }
+  if(result?.listed) return "DATABASE KOMINFO";
+  if(result?.dns) return resolver ? `ISP ${resolver.toUpperCase()}` : "ISP";
+  return defaultSource;
+}
+
+function historyCsv(){
+  const rows = [["domain","status","sumber","trustpositif","dnsISP","detail","time"]];
+  for(const entry of state.history){
+    rows.push([
+      entry.domain || "",
+      entry.status || "",
+      entry.source || "",
+      entry.listed ? "Ya" : "Tidak",
+      entry.dns ? "Ya" : "Tidak",
+      entry.detail || "",
+      entry.time || ""
+    ]);
+  }
+  return rows.map(row =>
+    row.map(value => `"${String(value).replace(/"/g, '""')}"`).join(",")
+  ).join("\n");
+}
+
+function archiveCheckHistory(){
+  if(state.history.length === 0) return;
+  const filename = `nawala-history-${new Date().toISOString().replace(/[:.]/g, "-")}.csv`;
+  if(!downloadFile(historyCsv(), filename, "text/csv;charset=utf-8")) return;
+  state.history = [];
+  localStorage.removeItem(HISTORY_KEY);
+  log("📥 Riwayat CSV diunduh; log lokal dikosongkan dan pencatatan baru dimulai.", "#22c55e");
 }
 
 /* ============================================================
@@ -687,7 +782,7 @@ async function runCheck(){
       }
       const checkedDomains = chunk.filter(domain => results[domain]);
       if(checkedDomains.length){
-        recordBatchResults(checkedDomains, results);
+        recordBatchResults(checkedDomains, results, "unknown", "tidak ada respons", "BOTITSMB");
         notifyCheckerResults(checkedDomains);
       }
       fallbackDomains.push(...chunk.filter(domain => !results[domain]));
@@ -833,11 +928,13 @@ function attachEvents(){
       if(state.running) return;
       state.domains = [];
       state.results = {};
+      state.history = [];
       state.done = 0; state.blocked = 0; state.listed = 0;
       state.safe = 0; state.unknown = 0; state.errors = 0;
       $("domains").value = "";
       localStorage.removeItem(STORAGE_KEY);
       localStorage.removeItem(RESULT_KEY);
+      localStorage.removeItem(HISTORY_KEY);
       updateStats();
       renderResults();
       updateBlockedList();
@@ -849,21 +946,7 @@ function attachEvents(){
 
   if(csvBtn){
     csvBtn.addEventListener("click", () => {
-      const rows = [["domain","status","trustpositif","dnsIndiHome","detail","time"]];
-      Object.entries(state.results).forEach(([d,r])=>{
-        rows.push([
-          d, r.status||"",
-          r.listed ? "Ya" : "Tidak",
-          r.dns ? "Ya" : "Tidak",
-          (r.detail||"").replace(/"/g,'""'),
-          r.time||""
-        ]);
-      });
-      downloadFile(
-        rows.map(r => r.map(c => `"${c}"`).join(",")).join("\n"),
-        "nawala-results.csv",
-        "text/csv"
-      );
+      downloadFile(historyCsv(), "nawala-history.csv", "text/csv;charset=utf-8");
     });
   }
 
@@ -907,12 +990,23 @@ function attachEvents(){
 }
 
 function downloadFile(content, name, mime){
-  const blob = new Blob([content], {type:mime});
-  const a = document.createElement("a");
-  a.href = URL.createObjectURL(blob);
-  a.download = name;
-  a.click();
-  setTimeout(()=>URL.revokeObjectURL(a.href), 1000);
+  let url;
+  try{
+    const blob = new Blob(["\uFEFF", content], {type:mime});
+    url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = name;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(()=>URL.revokeObjectURL(url), 1000);
+    return true;
+  }catch(e){
+    if(url) URL.revokeObjectURL(url);
+    log(`Gagal memulai unduhan CSV: ${e.message}`, "#ef4444");
+    return false;
+  }
 }
 
 /* ============================================================
@@ -921,6 +1015,7 @@ function downloadFile(content, name, mime){
 function init(){
   loadDomains();
   loadResults();
+  loadCheckHistory();
 
   if($("domains") && state.domains.length > 0){
     $("domains").value = state.domains.join("\n");
