@@ -1,8 +1,8 @@
-name: Refresh Trust Positif (GitHub raw)
+name: Refresh Trust Positif (auto)
 
 on:
   schedule:
-    - cron: "0 * * * *"
+    - cron: "0 * * * *"      # cek tiap jam
   workflow_dispatch:
 
 jobs:
@@ -13,29 +13,78 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install 7z + curl
-        run: sudo apt-get update && sudo apt-get install -y p7zip-full curl
+      - name: Install 7z + curl + jq
+        run: sudo apt-get update && sudo apt-get install -y p7zip-full curl jq
 
-      - name: Download & extract 7z
+      - name: Cek commit terakhir alsyundawy/TrustPositif
+        id: check
         run: |
-          mkdir -p extracted
-          curl -L -o list.7z "https://raw.githubusercontent.com/alsyundawy/TrustPositif/main/dns_domain_blacklist_complete_v2.txt.7z"
-          7z x list.7z -y -oextracted
-          ls -la extracted
+          # commit terakhir repo sumber (branch main)
+          LATEST=$(curl -sL "https://api.github.com/repos/alsyundawy/TrustPositif/commits/main" \
+            | jq -r '.sha // empty')
+
+          # commit terakhir yang sudah kita simpan
+          if [ -f ".last_commit" ]; then
+            OLD=$(cat .last_commit)
+          else
+            OLD=""
+          fi
+
+          echo "latest=$LATEST"
+          echo "old=$OLD"
+
+          if [ -z "$LATEST" ]; then
+            echo "Gagal ambil commit terakhir repo sumber"
+            echo "changed=false" >> $GITHUB_OUTPUT
+          elif [ "$LATEST" = "$OLD" ]; then
+            echo "Repo sumber tidak berubah — skip."
+            echo "changed=false" >> $GITHUB_OUTPUT
+          else
+            echo "Repo sumber berubah — akan unduh."
+            echo "changed=true" >> $GITHUB_OUTPUT
+            echo "$LATEST" > .last_commit
+          fi
+
+      - name: Auto-discover file di alsyundawy/TrustPositif
+        if: steps.check.outputs.changed == 'true'
+        run: |
+          # ambil daftar file dari GitHub API
+          curl -sL "https://api.github.com/repos/alsyundawy/TrustPositif/contents" \
+            | jq -r '.[].name' \
+            | grep -Ei 'dns|blacklist|trustpositif|domain' \
+            | grep -E '\.(txt|7z)$' \
+            | sort -u > file_list.txt
+
+          echo "=== File yang akan diunduh ==="
+          cat file_list.txt
+          echo "Total file: $(wc -l < file_list.txt)"
+
+      - name: Download & extract semua file relevan
+        if: steps.check.outputs.changed == 'true'
+        run: |
+          mkdir -p tmp extracted
+          while IFS= read -r f; do
+            [ -z "$f" ] && continue
+            echo "=== download $f ==="
+            curl -sL -o "tmp/$f" "https://raw.githubusercontent.com/alsyundawy/TrustPositif/main/$f"
+            case "$f" in
+              *.7z)
+                echo "=== extract $f ==="
+                7z x "tmp/$f" -y -oextracted || echo "gagal ekstrak $f"
+                ;;
+              *.txt)
+                cp "tmp/$f" "extracted/$f" || true
+                ;;
+            esac
+          done < file_list.txt
+          echo "=== Isi extracted ==="
+          ls -la extracted/ | head -50
 
       - name: Merge normalize dedupe
+        if: steps.check.outputs.changed == 'true'
         run: |
           : > trustpositif.txt
           find extracted -type f -name "*.txt" -exec cat {} \; >> trustpositif.txt
-          for u in \
-            "https://raw.githubusercontent.com/alsyundawy/TrustPositif/main/doh-onlydomains.txt" \
-            "https://raw.githubusercontent.com/alsyundawy/TrustPositif/main/gambling-onlydomains.txt" \
-            "https://raw.githubusercontent.com/alsyundawy/TrustPositif/main/nsfw-onlydomains.txt" \
-            "https://raw.githubusercontent.com/alsyundawy/TrustPositif/main/fake-onlydomains.txt" \
-            "https://raw.githubusercontent.com/alsyundawy/TrustPositif/main/anti.piracy-onlydomains.txt"
-          do
-            curl -sL "$u" >> trustpositif.txt || true
-          done
           tr '[:upper:]' '[:lower:]' < trustpositif.txt \
             | sed -E 's/^\|\|//; s/\^.*$//; s/^\.//; s/^[[:space:]]+//; s/[[:space:]]+$//' \
             | grep -E '^[a-z0-9.-]+\.[a-z]{2,}$' \
@@ -45,6 +94,7 @@ jobs:
           wc -l trustpositif.txt
 
       - name: Pecah + gzip tiap part (8 MB)
+        if: steps.check.outputs.changed == 'true'
         run: |
           rm -rf parts
           mkdir -p parts
@@ -57,9 +107,10 @@ jobs:
           ls parts/ | wc -l
 
       - name: Commit & push part ke repo
+        if: steps.check.outputs.changed == 'true'
         run: |
           git config user.name "github-actions"
           git config user.email "actions@github.com"
-          git add parts/
+          git add parts/ .last_commit
           git commit -m "Update TrustPositif parts (auto)" || echo "Tidak ada perubahan"
           git push || echo "Tidak ada perubahan untuk di-push"
