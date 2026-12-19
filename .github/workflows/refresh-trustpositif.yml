@@ -2,7 +2,7 @@ name: Refresh Trust Positif (auto)
 
 on:
   schedule:
-    - cron: "0 * * * *"
+    - cron: "*/5 * * * *"
   workflow_dispatch:
 
 jobs:
@@ -16,93 +16,63 @@ jobs:
       - name: Install 7z + curl + jq
         run: sudo apt-get update && sudo apt-get install -y p7zip-full curl jq
 
-      - name: Cek commit terakhir alsyundawy/TrustPositif
+      - name: Cek versi file blacklist
         id: check
         run: |
-          LATEST=""
-          for i in 1 2 3; do
-            RESP=$(curl -sSL -m 15 \
-              -H "Authorization: Bearer ${{ secrets.GITHUB_TOKEN }}" \
-              -H "Accept: application/vnd.github+json" \
-              "https://api.github.com/repos/alsyundawy/TrustPositif/commits/main" || true)
-            LATEST=$(echo "$RESP" | jq -r '.sha // empty' 2>/dev/null || true)
-            [ -n "$LATEST" ] && break
-            echo "Retry $i..."
-            sleep 2
-          done
-          OLD=$(cat .last_commit 2>/dev/null || echo "")
-          echo "latest=$LATEST"
-          echo "old=$OLD"
-          if [ -z "$LATEST" ]; then
-            echo "API gagal — fallback unduh"
-            echo "changed=true" >> $GITHUB_OUTPUT
-          elif [ "$LATEST" = "$OLD" ]; then
-            echo "Tidak berubah — skip"
-            echo "changed=false" >> $GITHUB_OUTPUT
+          REMOTE_SHA=$(curl -fsSL -m 15 \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/alsyundawy/TrustPositif/contents/dns_domain_blacklist_complete_v2.txt.7z?ref=main" \
+            | jq -er '.sha | strings')
+          LOCAL_SHA=$(cat .last_file_sha 2>/dev/null || echo "")
+          echo "remote=$REMOTE_SHA"
+          echo "local=$LOCAL_SHA"
+          if [ "$REMOTE_SHA" = "$LOCAL_SHA" ]; then
+            echo "File belum berubah — skip"
+            echo "changed=false" >> "$GITHUB_OUTPUT"
           else
-            echo "Berubah — unduh"
-            echo "changed=true" >> $GITHUB_OUTPUT
-            echo "$LATEST" > .last_commit
+            echo "Ada file baru — proses"
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+            echo "sha=$REMOTE_SHA" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Auto-discover file (versi terbaru vN + 5 txt)
+      - name: Download dan extract blacklist
         if: steps.check.outputs.changed == 'true'
         run: |
-          curl -sSL -m 15 -H "Authorization: Bearer ${{ secrets.GITHUB_TOKEN }}" \
-            "https://api.github.com/repos/alsyundawy/TrustPositif/contents" \
-            | jq -r '.[].name' > all_files.txt
-
-          LATEST_V=$(grep -Ei '^dns_domain_blacklist_complete_v[0-9]+\.txt\.7z$' all_files.txt \
-            | sort -V | tail -1)
-          echo "Versi terbaru: $LATEST_V"
-
-          : > file_list.txt
-          [ -n "$LATEST_V" ] && echo "$LATEST_V" >> file_list.txt
-          for f in doh-onlydomains.txt gambling-onlydomains.txt nsfw-onlydomains.txt fake-onlydomains.txt anti.piracy-onlydomains.txt; do
-            grep -Fx "$f" all_files.txt >> file_list.txt 2>/dev/null || true
-          done
-
-          echo "=== File yang akan diunduh ==="
-          cat file_list.txt
-          echo "Total file: $(wc -l < file_list.txt)"
-
-      - name: Download & extract
-        if: steps.check.outputs.changed == 'true'
-        run: |
+          set -euo pipefail
           rm -rf tmp extracted
           mkdir -p tmp extracted
-          while IFS= read -r f; do
-            [ -z "$f" ] && continue
-            echo "=== download $f ==="
-            curl -sSL -m 120 -o "tmp/$f" "https://raw.githubusercontent.com/alsyundawy/TrustPositif/main/$f"
-            case "$f" in
-              *.7z)
-                echo "=== extract $f ==="
-                7z x "tmp/$f" -y -oextracted || echo "gagal ekstrak $f"
-                ;;
-              *.txt)
-                cp "tmp/$f" "extracted/$f" || true
-                ;;
-            esac
-          done < file_list.txt
-          ls -la extracted/ | head -50
+          curl -fsSL -m 120 \
+            -o tmp/dns_domain_blacklist_complete_v2.txt.7z \
+            "https://raw.githubusercontent.com/alsyundawy/TrustPositif/main/dns_domain_blacklist_complete_v2.txt.7z"
+          7z t tmp/dns_domain_blacklist_complete_v2.txt.7z
+          7z x tmp/dns_domain_blacklist_complete_v2.txt.7z -y -oextracted
+          TXT_FILE=$(find extracted -type f -name "*.txt" -print -quit)
+          if [ -z "$TXT_FILE" ]; then
+            echo "Arsip tidak berisi file .txt" >&2
+            exit 1
+          fi
 
-      - name: Merge normalize dedupe
+      - name: Normalize dan deduplikasi domain
         if: steps.check.outputs.changed == 'true'
         run: |
-          : > trustpositif.txt
-          find extracted -type f -name "*.txt" -exec cat {} \; >> trustpositif.txt
+          set -euo pipefail
+          find extracted -type f -name "*.txt" -exec cat {} \; > trustpositif.txt
           tr '[:upper:]' '[:lower:]' < trustpositif.txt \
             | sed -E 's/^\|\|//; s/\^.*$//; s/^\.//; s/^[[:space:]]+//; s/[[:space:]]+$//' \
             | grep -E '^[a-z0-9.-]+\.[a-z]{2,}$' \
             | sort -u > trustpositif.clean.txt
+          if [ ! -s trustpositif.clean.txt ]; then
+            echo "Tidak ditemukan domain valid di dalam arsip" >&2
+            exit 1
+          fi
           mv trustpositif.clean.txt trustpositif.txt
           echo "Jumlah domain unik:"
           wc -l trustpositif.txt
 
-      - name: Pecah + gzip tiap part (8 MB) — buang part lama
+      - name: Pecah + gzip tiap part (8 MB), hapus part lama
         if: steps.check.outputs.changed == 'true'
         run: |
+          set -euo pipefail
           rm -rf parts
           mkdir -p parts
           split -b 8M -d --additional-suffix=.txt trustpositif.txt parts/trustpositif-part
@@ -113,20 +83,18 @@ jobs:
           echo "Total parts:"
           ls parts/ | wc -l
 
-      - name: Bersihkan file temporary sebelum commit
+      - name: Simpan hash file baru dan bersihkan file sementara
         if: steps.check.outputs.changed == 'true'
         run: |
-          rm -rf tmp extracted trustpositif.txt trustpositif.clean.txt all_files.txt file_list.txt
-          echo "File temporary dihapus."
+          echo "${{ steps.check.outputs.sha }}" > .last_file_sha
+          rm -rf tmp extracted trustpositif.txt trustpositif.clean.txt
 
-      - name: Commit & push part ke repo (hanya parts + .last_commit)
+      - name: Commit & push parts terbaru
         if: steps.check.outputs.changed == 'true'
         run: |
           git config user.name "github-actions"
           git config user.email "actions@github.com"
-          # tambah hanya file yang perlu
-          git add parts/ .last_commit
-          # hapus file temporary dari index (kalau ada dari run sebelumnya)
-          git rm -rf --cached tmp extracted trustpositif.txt trustpositif.clean.txt all_files.txt file_list.txt 2>/dev/null || true
-          git commit -m "Update TrustPositif parts (auto)" || echo "Tidak ada perubahan"
-          git push || echo "Tidak ada perubahan untuk di-push"
+          git add -A parts/ .last_file_sha
+          git rm -f --ignore-unmatch .last_commit
+          git commit -m "Update TrustPositif parts (auto)"
+          git push
