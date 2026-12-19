@@ -21,6 +21,13 @@ const ISP_RESOLVERS = [
 const GOOGLE_DOH = "https://dns.google/resolve";
 const TRUSTPOSITIF_CHECKER_URL = "https://trustpositif.smbgroup.io";
 const TRUSTPOSITIF_CHECKER_TIMEOUT_MS = 5000;
+const REJECTED_CHECKER_SESSION_STATUSES = new Set([301, 302, 303, 307, 308, 401, 403]);
+const CHECKER_OUTAGE_MESSAGE = "Kominfo sedang gangguan, silakan coba lagi nanti.";
+const CHECKER_OUTAGE_PATTERN = /kominfo\s+sedang\s+(?:mengalami\s+)?gangguan[\s,;:.-]*silakan\s+coba\s+lagi\s+nanti/i;
+
+// Netlify can cold-start functions, so this cache lasts for the lifetime of a warm instance.
+let cachedCheckerSession = null;
+let checkerLoginInFlight = null;
 
 const BLOCK_IPS = new Set([
   "36.86.63.185",
@@ -267,34 +274,66 @@ function getCookieHeader(response) {
     .join("; ");
 }
 
-async function checkTrustPositifChecker(domains) {
-  const email = process.env.TRUSTPOSITIF_EMAIL;
-  const password = process.env.TRUSTPOSITIF_PASSWORD;
-  if (!email || !password) {
-    console.warn("[check-nawala] checker credentials are not configured; using existing checks");
-    return new Map();
-  }
-
+async function loginToChecker(email, password, signal) {
+  let loginResponse;
   try {
-    const signal = AbortSignal.timeout(TRUSTPOSITIF_CHECKER_TIMEOUT_MS);
-    const loginResponse = await fetch(`${TRUSTPOSITIF_CHECKER_URL}/login`, {
+    loginResponse = await fetch(`${TRUSTPOSITIF_CHECKER_URL}/login`, {
       method: "POST",
       headers: { "Content-Type": "application/json", Accept: "application/json" },
       body: JSON.stringify({ email, password }),
       redirect: "manual",
       signal,
     });
-    if (!loginResponse.ok) {
-      throw new Error(`login HTTP ${loginResponse.status}`);
-    }
+  } catch (error) {
+    throw checkerError(`login request failed: ${error.message}`, "login");
+  }
+  const loginData = await readCheckerJson(loginResponse, "login");
+  if (!loginData?.status) {
+    throw checkerError("checker login was rejected", "login");
+  }
 
-    const loginData = await loginResponse.json();
-    if (!loginData?.status) {
-      throw new Error("checker login was rejected");
-    }
+  console.info("[check-nawala] checker login successful; session cached in this function instance");
+  return { cookies: getCookieHeader(loginResponse) };
+}
 
-    const cookies = getCookieHeader(loginResponse);
-    const response = await fetch(
+function checkerError(message, stage, outage = false) {
+  const error = new Error(message);
+  error.checkerStage = stage;
+  error.checkerOutage = outage;
+  return error;
+}
+
+async function readCheckerJson(response, stage) {
+  const text = await response.text();
+  if (CHECKER_OUTAGE_PATTERN.test(text)) {
+    throw checkerError(CHECKER_OUTAGE_MESSAGE, stage, true);
+  }
+  if (!response.ok) {
+    throw checkerError(`${stage} HTTP ${response.status}`, stage);
+  }
+  try {
+    return JSON.parse(text);
+  } catch {
+    throw checkerError(`${stage} returned an invalid response`, stage);
+  }
+}
+
+async function getCheckerSession(email, password, signal) {
+  if (cachedCheckerSession) return cachedCheckerSession;
+  if (!checkerLoginInFlight) {
+    checkerLoginInFlight = loginToChecker(email, password, signal);
+  }
+  try {
+    cachedCheckerSession = await checkerLoginInFlight;
+    return cachedCheckerSession;
+  } finally {
+    checkerLoginInFlight = null;
+  }
+}
+
+async function requestChecker(domains, cookies, signal) {
+  try {
+    return await fetch(
       `${TRUSTPOSITIF_CHECKER_URL}/Rest_server/getrecordsname_home`,
       {
         method: "POST",
@@ -308,13 +347,40 @@ async function checkTrustPositifChecker(domains) {
         signal,
       }
     );
-    if (!response.ok) {
-      throw new Error(`checker HTTP ${response.status}`);
-    }
+  } catch (error) {
+    throw checkerError(`checker request failed: ${error.message}`, "checker");
+  }
+}
 
-    const data = await response.json();
+async function checkTrustPositifChecker(domains) {
+  const email = process.env.TRUSTPOSITIF_EMAIL;
+  const password = process.env.TRUSTPOSITIF_PASSWORD;
+  if (!email || !password) {
+    console.warn("[check-nawala] checker credentials are not configured; using existing checks");
+    return {
+      results: new Map(),
+      auth: "not_configured",
+      status: "not_configured",
+      outage: false,
+    };
+  }
+
+  let auth = cachedCheckerSession ? "reused" : "failed";
+  try {
+    const signal = AbortSignal.timeout(TRUSTPOSITIF_CHECKER_TIMEOUT_MS);
+    let session = await getCheckerSession(email, password, signal);
+    auth = auth === "reused" ? "reused" : "logged_in";
+    let response = await requestChecker(domains, session.cookies, signal);
+    if (REJECTED_CHECKER_SESSION_STATUSES.has(response.status)) {
+      cachedCheckerSession = null;
+      console.info(`[check-nawala] checker session rejected (${response.status}); logging in again`);
+      session = await getCheckerSession(email, password, signal);
+      auth = "relogged_in";
+      response = await requestChecker(domains, session.cookies, signal);
+    }
+    const data = await readCheckerJson(response, "checker");
     if (data?.response !== 200 || !Array.isArray(data.values)) {
-      throw new Error("checker returned an invalid response");
+      throw checkerError("checker returned an invalid response", "checker");
     }
 
     const results = new Map();
@@ -330,12 +396,19 @@ async function checkTrustPositifChecker(domains) {
         dns: false,
       });
     }
-    return results;
+    return { results, auth, status: "checked", outage: false };
   } catch (error) {
     console.warn(
       `[check-nawala] checker unavailable; using existing checks: ${String(error.message).slice(0, 120)}`
     );
-    return new Map();
+    const loginFailed = error.checkerStage === "login" || auth === "failed";
+    if (loginFailed) auth = "failed";
+    return {
+      results: new Map(),
+      auth,
+      status: loginFailed ? "login_failed" : "unavailable",
+      outage: error.checkerOutage === true,
+    };
   }
 }
 
@@ -503,7 +576,8 @@ export const handler = async (event) => {
     };
   }
 
-  const checkerResults = await checkTrustPositifChecker(domains);
+  const checker = await checkTrustPositifChecker(domains);
+  const checkerResults = checker.results;
   const remainingDomains = domains.filter(
     (domain) => !checkerResults.has(domain.toLowerCase())
   );
@@ -532,6 +606,9 @@ export const handler = async (event) => {
     body: JSON.stringify({
       results,
       checkerUsed: checkerResults.size > 0,
+      checkerAuth: checker.auth,
+      checkerStatus: checker.status,
+      checkerOutage: checker.outage,
       listLoaded: tpCache.loaded,
       listSize: tpCache.set.size,
       listSources: tpCache.sources,
