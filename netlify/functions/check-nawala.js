@@ -580,7 +580,14 @@ export const handler = async (event) => {
     };
   }
 
-  const checker = await checkTrustPositifChecker(domains);
+  const checker = body.skipChecker === true
+    ? {
+      results: new Map(),
+      auth: "skipped_after_outage",
+      status: "skipped_after_outage",
+      outage: true,
+    }
+    : await checkTrustPositifChecker(domains);
   const checkerResults = checker.results;
   const remainingDomains = domains.filter(
     (domain) => !checkerResults.has(domain.toLowerCase())
