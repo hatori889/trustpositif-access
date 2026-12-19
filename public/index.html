@@ -172,6 +172,14 @@
   </div>
 
   <div class="panel">
+    <h2>🔔 Notifikasi desktop</h2>
+    <button type="button" id="notificationBtn">Aktifkan notifikasi desktop</button>
+    <div class="hint" id="notificationInfo" aria-live="polite">
+      Izinkan notifikasi agar PC memberi tahu saat link terblokir ditemukan.
+    </div>
+  </div>
+
+  <div class="panel">
     <h2>📊 Progress</h2>
     <div class="bar"><i id="progressBar"></i></div>
     <div class="stats">
@@ -402,6 +410,83 @@ function recordResult(domain, status, detail, listed, dns){
 }
 
 /* ============================================================
+   NOTIFIKASI DESKTOP
+   ============================================================ */
+function updateNotificationPermission(){
+  const info = $("notificationInfo");
+  const button = $("notificationBtn");
+  if(!info || !button) return;
+
+  if(!("Notification" in window)){
+    info.textContent = "Browser ini tidak mendukung notifikasi desktop.";
+    button.disabled = true;
+    return;
+  }
+  if(!window.isSecureContext){
+    info.textContent = "Notifikasi desktop memerlukan situs HTTPS atau localhost.";
+    button.disabled = true;
+    return;
+  }
+
+  switch(Notification.permission){
+    case "granted":
+      info.textContent = "Notifikasi desktop aktif.";
+      button.textContent = "Notifikasi aktif";
+      button.disabled = true;
+      break;
+    case "denied":
+      info.textContent = "Izin ditolak. Ubah izin notifikasi situs ini melalui pengaturan browser.";
+      button.textContent = "Izin notifikasi ditolak";
+      button.disabled = true;
+      break;
+    default:
+      info.textContent = "Klik tombol untuk mengizinkan notifikasi saat link terblokir ditemukan.";
+      button.textContent = "Aktifkan notifikasi desktop";
+      button.disabled = false;
+  }
+}
+
+async function requestNotificationPermission(){
+  if(!("Notification" in window)){
+    updateNotificationPermission();
+    return;
+  }
+
+  try{
+    await Notification.requestPermission();
+    updateNotificationPermission();
+    if(Notification.permission === "granted"){
+      log("🔔 Izin notifikasi desktop aktif.", "#22c55e");
+    } else if(Notification.permission === "denied"){
+      log("Izin notifikasi ditolak. Ubah izin situs di pengaturan browser.", "#f59e0b");
+    }
+  }catch(e){
+    log(`Gagal meminta izin notifikasi: ${e.message}`, "#ef4444");
+  }
+}
+
+function notifyBlockedDomains(){
+  if(!("Notification" in window) || Notification.permission !== "granted") return;
+
+  const blockedDomains = Object.entries(state.results)
+    .filter(([_, result]) => result.status === "blocked")
+    .map(([domain]) => domain)
+    .sort();
+  if(blockedDomains.length === 0) return;
+
+  const examples = blockedDomains.slice(0, 3).join(", ");
+  const remaining = blockedDomains.length - 3;
+  const body = `${blockedDomains.length} link terblokir ditemukan: ${examples}` +
+    (remaining > 0 ? ` dan ${remaining} lainnya.` : ".");
+
+  try{
+    new Notification("Pemberitahuan link terblokir", { body });
+  }catch(e){
+    log(`Gagal menampilkan notifikasi desktop: ${e.message}`, "#ef4444");
+  }
+}
+
+/* ============================================================
    PANGGIL BACKEND
    ============================================================ */
 async function checkBatch(domains){
@@ -507,6 +592,7 @@ async function runCheck(){
   if($("stopBtn"))  $("stopBtn").disabled  = true;
   updateStats();
   log(`✅ Selesai. ${Object.keys(state.results).length} domain diproses.`, "#22c55e");
+  notifyBlockedDomains();
 }
 
 /* ============================================================
@@ -582,6 +668,11 @@ function attachEvents(){
   const jsonBtn  = $("jsonBtn");
   const autoTgl  = $("autoToggle");
   const autoSw   = $("autoSwitch");
+  const notificationBtn = $("notificationBtn");
+
+  if(notificationBtn){
+    notificationBtn.addEventListener("click", requestNotificationPermission);
+  }
 
   if(startBtn){
     startBtn.addEventListener("click", () => {
@@ -703,6 +794,7 @@ function init(){
   renderResults();
   updateBlockedList();
   attachEvents();
+  updateNotificationPermission();
   loadListInfo();
 
   const savedAuto = localStorage.getItem(AUTO_KEY) === "1";
