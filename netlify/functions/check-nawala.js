@@ -24,6 +24,7 @@ const TRUSTPOSITIF_CHECKER_TIMEOUT_MS = 5000;
 const REJECTED_CHECKER_SESSION_STATUSES = new Set([301, 302, 303, 307, 308, 401, 403]);
 const CHECKER_OUTAGE_MESSAGE = "Kominfo sedang gangguan, silakan coba lagi nanti.";
 const CHECKER_OUTAGE_PATTERN = /kominfo\s+sedang\s+(?:mengalami\s+)?gangguan[\s,;:.-]*silakan\s+coba\s+lagi\s+nanti/i;
+const CHECKER_RATE_LIMIT_PATTERN = /"(?:response|status|code)"\s*:\s*"?429"?/i;
 
 // Netlify can cold-start functions, so this cache lasts for the lifetime of a warm instance.
 let cachedCheckerSession = null;
@@ -305,7 +306,10 @@ function checkerError(message, stage, outage = false) {
 
 async function readCheckerJson(response, stage) {
   const text = await response.text();
-  if (CHECKER_OUTAGE_PATTERN.test(text)) {
+  const checkerUnavailable = stage === "checker" && (
+    response.status === 429 || CHECKER_RATE_LIMIT_PATTERN.test(text)
+  );
+  if (CHECKER_OUTAGE_PATTERN.test(text) || checkerUnavailable) {
     throw checkerError(CHECKER_OUTAGE_MESSAGE, stage, true);
   }
   if (!response.ok) {
