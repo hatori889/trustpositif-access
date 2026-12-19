@@ -52,7 +52,6 @@ jobs:
             "https://api.github.com/repos/alsyundawy/TrustPositif/contents" \
             | jq -r '.[].name' > all_files.txt
 
-          # cari versi tertinggi dns_domain_blacklist_complete_vN
           LATEST_V=$(grep -Ei '^dns_domain_blacklist_complete_v[0-9]+\.txt\.7z$' all_files.txt \
             | sort -V | tail -1)
           echo "Versi terbaru: $LATEST_V"
@@ -104,7 +103,6 @@ jobs:
       - name: Pecah + gzip tiap part (8 MB) — buang part lama
         if: steps.check.outputs.changed == 'true'
         run: |
-          # buang part lama dulu supaya tidak numpuk
           rm -rf parts
           mkdir -p parts
           split -b 8M -d --additional-suffix=.txt trustpositif.txt parts/trustpositif-part
@@ -115,12 +113,20 @@ jobs:
           echo "Total parts:"
           ls parts/ | wc -l
 
-      - name: Commit & push part ke repo
+      - name: Bersihkan file temporary sebelum commit
+        if: steps.check.outputs.changed == 'true'
+        run: |
+          rm -rf tmp extracted trustpositif.txt trustpositif.clean.txt all_files.txt file_list.txt
+          echo "File temporary dihapus."
+
+      - name: Commit & push part ke repo (hanya parts + .last_commit)
         if: steps.check.outputs.changed == 'true'
         run: |
           git config user.name "github-actions"
           git config user.email "actions@github.com"
-          # hapus part lama di Git (kalau ada part yang tidak dipakai lagi)
-          git add -A
+          # tambah hanya file yang perlu
+          git add parts/ .last_commit
+          # hapus file temporary dari index (kalau ada dari run sebelumnya)
+          git rm -rf --cached tmp extracted trustpositif.txt trustpositif.clean.txt all_files.txt file_list.txt 2>/dev/null || true
           git commit -m "Update TrustPositif parts (auto)" || echo "Tidak ada perubahan"
           git push || echo "Tidak ada perubahan untuk di-push"
