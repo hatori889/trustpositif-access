@@ -567,7 +567,9 @@ async function runCheck(){
       const data = await checkBatch(chunk);
       const results = data.results || {};
       if(data.listLoaded !== undefined && $("listInfo")){
-        $("listInfo").textContent = data.listLoaded
+        $("listInfo").textContent = data.checkerUsed
+          ? "Pengecekan: TrustPositif checker eksternal"
+          : data.listLoaded
           ? `TrustPositif: ${(data.listSize||0).toLocaleString()} domain`
           : "TrustPositif: gagal dimuat";
       }

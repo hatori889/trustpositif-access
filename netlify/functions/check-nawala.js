@@ -19,6 +19,8 @@ const ISP_RESOLVERS = [
 ];
 
 const GOOGLE_DOH = "https://dns.google/resolve";
+const TRUSTPOSITIF_CHECKER_URL = "https://trustpositif.smbgroup.io";
+const TRUSTPOSITIF_CHECKER_TIMEOUT_MS = 5000;
 
 const BLOCK_IPS = new Set([
   "36.86.63.185",
@@ -254,6 +256,89 @@ async function queryDoh(domain, type = 1) {
   return await res.json();
 }
 
+function getCookieHeader(response) {
+  const setCookie = response.headers.getSetCookie?.() || [
+    response.headers.get("set-cookie") || "",
+  ];
+  return setCookie
+    .flatMap((value) => value.split(/,(?=\s*[^;,\s]+=)/))
+    .map((value) => value.split(";", 1)[0].trim())
+    .filter((value) => value.includes("="))
+    .join("; ");
+}
+
+async function checkTrustPositifChecker(domains) {
+  const email = process.env.TRUSTPOSITIF_EMAIL;
+  const password = process.env.TRUSTPOSITIF_PASSWORD;
+  if (!email || !password) {
+    console.warn("[check-nawala] checker credentials are not configured; using existing checks");
+    return new Map();
+  }
+
+  try {
+    const signal = AbortSignal.timeout(TRUSTPOSITIF_CHECKER_TIMEOUT_MS);
+    const loginResponse = await fetch(`${TRUSTPOSITIF_CHECKER_URL}/login`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "application/json" },
+      body: JSON.stringify({ email, password }),
+      redirect: "manual",
+      signal,
+    });
+    if (!loginResponse.ok) {
+      throw new Error(`login HTTP ${loginResponse.status}`);
+    }
+
+    const loginData = await loginResponse.json();
+    if (!loginData?.status) {
+      throw new Error("checker login was rejected");
+    }
+
+    const cookies = getCookieHeader(loginResponse);
+    const response = await fetch(
+      `${TRUSTPOSITIF_CHECKER_URL}/Rest_server/getrecordsname_home`,
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/x-www-form-urlencoded",
+          Accept: "application/json",
+          ...(cookies ? { Cookie: cookies } : {}),
+        },
+        body: new URLSearchParams({ name: domains.join("%0A") }),
+        redirect: "manual",
+        signal,
+      }
+    );
+    if (!response.ok) {
+      throw new Error(`checker HTTP ${response.status}`);
+    }
+
+    const data = await response.json();
+    if (data?.response !== 200 || !Array.isArray(data.values)) {
+      throw new Error("checker returned an invalid response");
+    }
+
+    const results = new Map();
+    for (const row of data.values) {
+      if (typeof row?.Domain !== "string" || typeof row?.Status !== "string") continue;
+      const domain = row.Domain.trim().toLowerCase();
+      if (!domains.some((requested) => requested.toLowerCase() === domain)) continue;
+      const blocked = row.Status.trim().toLowerCase() === "ada";
+      results.set(domain, {
+        status: blocked ? "blocked" : "safe",
+        detail: `TrustPositif checker: ${blocked ? "Blokir" : "Aman"}`,
+        listed: blocked,
+        dns: false,
+      });
+    }
+    return results;
+  } catch (error) {
+    console.warn(
+      `[check-nawala] checker unavailable; using existing checks: ${String(error.message).slice(0, 120)}`
+    );
+    return new Map();
+  }
+}
+
 /* ============================================================
    DETEKSI BLOKIR
    ============================================================ */
@@ -418,10 +503,18 @@ export const handler = async (event) => {
     };
   }
 
-  const tpSet = await loadTrustPositif();
+  const checkerResults = await checkTrustPositifChecker(domains);
+  const remainingDomains = domains.filter(
+    (domain) => !checkerResults.has(domain.toLowerCase())
+  );
+  const tpSet = remainingDomains.length > 0 ? await loadTrustPositif() : tpCache.set;
 
   const results = {};
-  const queue = [...domains];
+  for (const domain of domains) {
+    const checkerResult = checkerResults.get(domain.toLowerCase());
+    if (checkerResult) results[domain] = checkerResult;
+  }
+  const queue = [...remainingDomains];
   const workers = Array.from({ length: Math.min(20, queue.length) }, async () => {
     while (queue.length) {
       const d = queue.shift();
@@ -438,6 +531,7 @@ export const handler = async (event) => {
     },
     body: JSON.stringify({
       results,
+      checkerUsed: checkerResults.size > 0,
       listLoaded: tpCache.loaded,
       listSize: tpCache.set.size,
       listSources: tpCache.sources,
