@@ -249,6 +249,14 @@ const state = {
 const $ = id => document.getElementById(id);
 const logBox = $("logBox");
 
+function formatDateTime(value){
+  const date = new Date(value);
+  if(Number.isNaN(date.getTime())) return value || "";
+  const pad = number => String(number).padStart(2, "0");
+  return `${pad(date.getDate())}/${pad(date.getMonth()+1)}/${date.getFullYear()} ` +
+    `${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
+}
+
 function log(msg, color){
   if(!logBox) return;
   const t = new Date().toLocaleTimeString();
@@ -437,7 +445,7 @@ function renderResults(){
           style="font-size:.76rem;color:var(--ok);font-weight:700;letter-spacing:.02em">
         DONE CEK
       </td>
-      <td class="mono" style="font-size:.72rem;color:var(--muted)">${r.time||""}</td>`;
+      <td class="mono" style="font-size:.72rem;color:var(--muted)">${formatDateTime(r.time)}</td>`;
     tbody.appendChild(tr);
   });
   updateBlockedList();
@@ -446,7 +454,7 @@ function renderResults(){
 function recordBatchResults(domains, results, fallbackStatus = "unknown", fallbackDetail = "tidak ada respons", source = "DATABASE KOMINFO + ISP"){
   for(const domain of domains){
     const result = results[domain];
-    const time = new Date().toLocaleTimeString();
+    const time = new Date().toISOString();
     const detail = (result?.detail || fallbackDetail).slice(0, 200);
     const listed = !!result?.listed;
     const dns = !!result?.dns;
@@ -464,7 +472,7 @@ function recordBatchResults(domains, results, fallbackStatus = "unknown", fallba
       listed,
       dns,
       detail,
-      time: new Date().toISOString()
+      time
     });
   }
   const saved = saveCheckHistory();
@@ -503,7 +511,7 @@ function historyCsv(){
       entry.listed ? "Ya" : "Tidak",
       entry.dns ? "Ya" : "Tidak",
       entry.detail || "",
-      entry.time || ""
+      formatDateTime(entry.time)
     ]);
   }
   return rows.map(row =>
