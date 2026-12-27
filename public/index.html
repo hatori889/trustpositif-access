@@ -759,7 +759,8 @@ async function runCheck(){
   let checkerOutageShown = false;
   const fallbackDomains = [];
 
-  for(const chunk of checkerChunks){
+  for(let chunkIndex = 0; chunkIndex < checkerChunks.length; chunkIndex++){
+    const chunk = checkerChunks[chunkIndex];
     if(state.stopFlag) break;
     try{
       log(`Memeriksa ${chunk.length} domain di TrustPositif checker...`, "#38bdf8");
@@ -795,6 +796,10 @@ async function runCheck(){
       }
       fallbackDomains.push(...chunk.filter(domain => !results[domain]));
       log(`TrustPositif checker selesai: ${checkedDomains.length}/${chunk.length} hasil.`, "#22c55e");
+      if(data.checkerOutage){
+        fallbackDomains.push(...checkerChunks.slice(chunkIndex + 1).flat());
+        break;
+      }
     }catch(e){
       log(`TrustPositif checker gagal: ${e.message}; diteruskan ke database + ISP.`, "#ef4444");
       fallbackDomains.push(...chunk);

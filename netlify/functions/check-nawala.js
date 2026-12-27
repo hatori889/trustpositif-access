@@ -78,23 +78,39 @@ async function loadTrustPositif() {
   const all = new Set();
   const okSources = [];
 
-  for (let i = 0; i <= 60; i++) {
-    const num = String(i).padStart(2, "0");
-    const url = `${GITHUB_PART_BASE}${num}.txt.gz`;
-    try {
-      const res = await fetch(url, { signal: AbortSignal.timeout(60000) });
-      if (!res.ok) break;
-      const buf = new Uint8Array(await res.arrayBuffer());
+  for (let i = 0; i <= 60; i += 8) {
+    const parts = await Promise.all(
+      Array.from({ length: Math.min(8, 61 - i) }, async (_, offset) => {
+        const num = String(i + offset).padStart(2, "0");
+        try {
+          const res = await fetch(`${GITHUB_PART_BASE}${num}.txt.gz`, {
+            signal: AbortSignal.timeout(10000),
+          });
+          if (!res.ok) return null;
+          return { num, buf: new Uint8Array(await res.arrayBuffer()) };
+        } catch (e) {
+          return null;
+        }
+      })
+    );
+
+    let foundMissingPart = false;
+    for (const part of parts) {
+      if (!part) {
+        foundMissingPart = true;
+        break;
+      }
       let text;
       try {
-        text = gunzipSync(buf).toString("utf8");
+        text = gunzipSync(part.buf).toString("utf8");
       } catch (e) {
-        text = Buffer.from(buf).toString("utf8");
+        text = Buffer.from(part.buf).toString("utf8");
       }
       const before = all.size;
       parseDomainList(text, all);
-      okSources.push(`part${num} (+${all.size - before})`);
-    } catch (e) { break; }
+      okSources.push(`part${part.num} (+${all.size - before})`);
+    }
+    if (foundMissingPart) break;
   }
 
   if (all.size === 0) {
